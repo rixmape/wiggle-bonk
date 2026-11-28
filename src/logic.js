@@ -1,27 +1,49 @@
-/** Pure game rules for Tracer: world generation, tracer and shot physics, and the AI. */
+/** Pure, seeded game rules for Tracer: settings, world generation, placement, tracer, tap rule and AI. */
 export const W = 360;
-export const H = 640;
+export const H = 760;
 export const ZONES = {
-  enemy: { top: 50, bottom: 190 },
-  holes: { top: 240, bottom: 400 },
-  playerY: 570,
+  enemy: { left: 8, right: W - 8, top: 100, bottom: 250 },
+  holes: { left: 4, right: W - 4, top: 285, bottom: 475 },
+  player: { left: 8, right: W - 8, top: 510, bottom: 660 },
 };
-export const BASE_R = 22;
-export const HOLE_COUNT = 7;
-export const HOLE_R = { min: 9, max: 14 };
-export const PLAYER_XS = [54, 138, 222, 306];
-export const TRACER_SPEED = 110;
-export const TURN_RATE = 1.6;
-export const MAX_DEVIATION = (75 * Math.PI) / 180;
-export const SHOT_SPEED = 650;
-export const STEP = 3;
-export const AI_AIM_SD = 0.18;
+export const TRACER = { speed: 118, slowdown: 0.5, grace: 0.15, turnRate: 1.9, maxDeviation: (72 * Math.PI) / 180, step: 2.5 };
+export const GUARD_SCALE = 1.3;
+export const HIT_PAD = 4;
+export const BASE_GAP = 8;
+export const HOLE_GAP = 24;
+export const SIDES = ['player', 'enemy'];
+export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+
+export const SETTINGS_SPEC = {
+  holeSize: { min: 8, max: 26, step: 1, fallback: 14 },
+  holeCount: { min: 0, max: 14, step: 1, fallback: 7 },
+  baseSize: { min: 16, max: 34, step: 1, fallback: 24 },
+  baseCount: { min: 1, max: 8, step: 1, fallback: 4 },
+  tiltSensitivity: { min: 0.5, max: 2.5, step: 0.1, fallback: 1 },
+};
+export const DEFAULT_SETTINGS = Object.freeze({
+  ...Object.fromEntries(Object.entries(SETTINGS_SPEC).map(([k, s]) => [k, s.fallback])),
+  difficulty: 'medium',
+  sound: true,
+  vibration: true,
+  neutralTilt: 0,
+  calibrated: false,
+  tutorialSeen: false,
+});
+
+export const AI_LEVELS = {
+  easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55 },
+  medium: { aimSd: 1.6, reaction: 0.68, fumble: 0.14, scout: 3, lookahead: 52, holeScale: 0.85, wobble: 0.5 },
+  hard: { aimSd: 1.6, reaction: 0.4, fumble: 0.05, scout: 64, lookahead: 56, holeScale: 0.85, wobble: 0.45 },
+};
+const PERFECT_EYE = { lookahead: 75, holeScale: 1, holeMargin: 9, wobble: 0, wobblePhase: 0 };
 
 export const opponent = (side) => (side === 'player' ? 'enemy' : 'player');
 const forwardHeading = (side) => (side === 'player' ? -Math.PI / 2 : Math.PI / 2);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const snap = (v, step) => Math.round(v / step) * step;
 
 /** Seeded mulberry32 generator returning floats in [0, 1). */
 export function rng(seed) {
@@ -40,31 +62,150 @@ export function gaussian(rand) {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
 }
 
-function placeCircles(rand, count, rMin, rMax, box, gap) {
+/** Returns a complete, valid settings object from any untrusted input. */
+export function clampSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = { ...DEFAULT_SETTINGS };
+  for (const [key, spec] of Object.entries(SETTINGS_SPEC)) {
+    const n = typeof src[key] === 'string' && src[key].trim() === '' ? NaN : Number(src[key]);
+    out[key] = Number.isFinite(n) ? Number(snap(clamp(n, spec.min, spec.max), spec.step).toFixed(2)) : spec.fallback;
+  }
+  out.difficulty = DIFFICULTIES.includes(src.difficulty) ? src.difficulty : DEFAULT_SETTINGS.difficulty;
+  for (const key of ['sound', 'vibration', 'calibrated', 'tutorialSeen']) {
+    out[key] = typeof src[key] === 'boolean' ? src[key] : DEFAULT_SETTINGS[key];
+  }
+  const tilt = Number(src.neutralTilt);
+  out.neutralTilt = Number.isFinite(tilt) ? clamp(tilt, -60, 60) : 0;
+  return out;
+}
+
+function scatter(rand, count, radiusOf, box, gap, attempts = 3000, existing = []) {
   const out = [];
-  for (let tries = 0; out.length < count; tries++) {
-    if (tries > 20000) throw new Error('circle placement failed');
-    const r = rMin + rand() * (rMax - rMin);
-    const x = box.left + r + rand() * (box.right - box.left - 2 * r);
-    const y = box.top + r + rand() * (box.bottom - box.top - 2 * r);
-    if (out.every((c) => Math.hypot(c.x - x, c.y - y) >= c.r + r + gap)) out.push({ x, y, r });
+  for (let tries = 0; out.length < count && tries < attempts; tries++) {
+    const r = radiusOf();
+    const span = { x: box.right - box.left - 2 * r, y: box.bottom - box.top - 2 * r };
+    if (span.x < 0 || span.y < 0) continue;
+    const c = { x: box.left + r + rand() * span.x, y: box.top + r + rand() * span.y, r };
+    if (existing.every((o) => dist(o, c) >= o.r + r + gap) && out.every((o) => dist(o, c) >= o.r + r + gap)) out.push(c);
   }
   return out;
 }
 
-export function createWorld(seed) {
-  const rand = rng(seed);
-  const enemy = placeCircles(rand, 4, BASE_R, BASE_R,
-    { left: 8, right: W - 8, top: ZONES.enemy.top, bottom: ZONES.enemy.bottom }, 18)
-    .map((c) => ({ ...c, alive: true }));
-  const holes = placeCircles(rand, HOLE_COUNT, HOLE_R.min, HOLE_R.max,
-    { left: 6, right: W - 6, top: ZONES.holes.top, bottom: ZONES.holes.bottom }, 26);
-  const player = PLAYER_XS.map((x) => ({ x, y: ZONES.playerY, r: BASE_R, alive: true }));
-  return { bases: { player, enemy }, holes };
+/** Deterministic staggered grid of up to count circles inside box, or null if they cannot fit. */
+export function gridFit(count, r, box, gap) {
+  const cell = 2 * r + gap;
+  const cols = Math.floor((box.right - box.left + gap) / cell);
+  const rows = Math.floor((box.bottom - box.top + gap) / cell);
+  if (cols * rows < count || cols < 1) return null;
+  const usedRows = Math.ceil(count / cols);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / cols);
+    const inRow = Math.min(cols, count - row * cols);
+    const x0 = (box.left + box.right) / 2 - ((inRow - 1) * cell) / 2;
+    const y0 = (box.top + box.bottom) / 2 - ((usedRows - 1) * cell) / 2;
+    out.push({ x: x0 + (i % cols) * cell, y: y0 + row * cell, r });
+  }
+  return out;
 }
 
-export const aliveIndices = (world, side) =>
-  world.bases[side].flatMap((b, i) => (b.alive ? [i] : []));
+/** Largest base radius not above wanted for which count bases fit in a base zone. */
+export function fittingBaseRadius(count, wanted) {
+  for (let r = wanted; r >= 10; r--) if (gridFit(count, r, ZONES.player, BASE_GAP)) return r;
+  return 10;
+}
+
+/** Random non-overlapping bases for a side; falls back to a tidy grid so it always succeeds. */
+export function randomBases(rand, side, count, r) {
+  const box = ZONES[side];
+  const scattered = scatter(rand, count, () => r, box, BASE_GAP + 6);
+  const circles = scattered.length === count ? scattered : gridFit(count, r, box, BASE_GAP);
+  return circles.map((c) => ({ x: c.x, y: c.y, r, alive: true }));
+}
+
+/** Puts one gobbler in the straight lane below each enemy blip, as far as the hole budget allows, so straight shots rarely land. */
+export function guardLanes(rand, enemy, count, r) {
+  const box = ZONES.holes;
+  const order = enemy.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const holes = [];
+  for (const i of order) {
+    if (holes.length >= count) break;
+    for (let tries = 0; tries < 200; tries++) {
+      const c = { x: clamp(enemy[i].x + (rand() - 0.5) * 6, box.left + r, box.right - r), y: box.top + r + rand() * (box.bottom - box.top - 2 * r), r };
+      if (holes.every((h) => dist(h, c) >= h.r + r + HOLE_GAP)) { holes.push(c); break; }
+    }
+  }
+  return holes;
+}
+
+/** Builds a world from seed and settings, auto-adjusting anything that cannot fit. */
+export function createWorld(seed, rawSettings = DEFAULT_SETTINGS) {
+  const settings = clampSettings(rawSettings);
+  const rand = rng(seed);
+  const notes = [];
+  const baseR = fittingBaseRadius(settings.baseCount, settings.baseSize);
+  if (baseR < settings.baseSize) notes.push(`Blips shrunk to size ${baseR} so ${settings.baseCount} fit.`);
+  const enemy = randomBases(rand, 'enemy', settings.baseCount, baseR);
+  const holeR = settings.holeSize;
+  const guards = guardLanes(rand, enemy, settings.holeCount, holeR * GUARD_SCALE);
+  const free = scatter(rand, settings.holeCount - guards.length, () => holeR * (0.8 + rand() * 0.4), ZONES.holes, HOLE_GAP, 4000, guards);
+  const holes = [...guards, ...free].map((h) => ({ x: h.x, y: h.y, r: Number(h.r.toFixed(2)) }));
+  if (holes.length < settings.holeCount) notes.push(`Only ${holes.length} of ${settings.holeCount} gobblers fit.`);
+  return { world: { holes, baseR, baseCount: settings.baseCount, bases: { player: [], enemy } }, notes };
+}
+
+export const withBases = (world, side, bases) => ({ ...world, bases: { ...world.bases, [side]: bases } });
+
+/** Moves p to the nearest point where a base of radius r stays fully inside the side's zone. */
+export function clampToZone(p, side, r) {
+  const z = ZONES[side];
+  return { x: clamp(p.x, z.left + r, z.right - r), y: clamp(p.y, z.top + r, z.bottom - r) };
+}
+
+export const overlaps = (bases, p, r, ignore = -1) =>
+  bases.some((b, i) => i !== ignore && dist(b, p) < b.r + r + BASE_GAP);
+
+export function baseAt(bases, p, slop = 0) {
+  let best = -1;
+  bases.forEach((b, i) => { if (dist(b, p) <= b.r + slop && (best < 0 || dist(b, p) < dist(bases[best], p))) best = i; });
+  return best;
+}
+
+/** Adds a base at p (clamped into the zone); rejects overlaps and extra bases. */
+export function addBase(bases, p, side, r, count) {
+  if (bases.length >= count) return { ok: false, reason: 'full', bases };
+  const c = clampToZone(p, side, r);
+  if (overlaps(bases, c, r)) return { ok: false, reason: 'overlap', bases };
+  return { ok: true, bases: [...bases, { ...c, r, alive: true }] };
+}
+
+/** Moves base i to p (clamped into the zone); rejects overlaps. */
+export function moveBase(bases, i, p, side) {
+  const b = bases[i];
+  if (!b) return { ok: false, reason: 'missing', bases };
+  const c = clampToZone(p, side, b.r);
+  if (overlaps(bases, c, b.r, i)) return { ok: false, reason: 'overlap', bases, at: c };
+  return { ok: true, bases: bases.map((o, k) => (k === i ? { ...o, ...c } : o)) };
+}
+
+export const removeBase = (bases, i) => bases.filter((_, k) => k !== i);
+
+/** Checks a full placement: right count, inside the zone, no overlaps. */
+export function validatePlacement(bases, side, r, count) {
+  if (bases.length !== count) return { ok: false, reason: bases.length < count ? 'too-few' : 'too-many' };
+  for (const [i, b] of bases.entries()) {
+    const c = clampToZone(b, side, r);
+    if (b.r !== r || Math.abs(c.x - b.x) > 1e-9 || Math.abs(c.y - b.y) > 1e-9) return { ok: false, reason: 'outside', index: i };
+    if (overlaps(bases, b, r, i)) return { ok: false, reason: 'overlap', index: i };
+  }
+  return { ok: true };
+}
+
+export const aliveIndices = (world, side) => world.bases[side].flatMap((b, i) => (b.alive ? [i] : []));
 
 export function loser(world) {
   if (aliveIndices(world, 'player').length === 0) return 'player';
@@ -72,12 +213,14 @@ export function loser(world) {
   return null;
 }
 
+export const tipOf = (turn) => turn.points[turn.points.length - 1];
+
 export function startTurn(world, side, baseIndex) {
   const base = world.bases[side][baseIndex];
   if (!base || !base.alive) throw new Error(`base ${side}[${baseIndex}] is not available`);
   const heading = forwardHeading(side);
   const start = { x: base.x + Math.cos(heading) * base.r, y: base.y + Math.sin(heading) * base.r };
-  return { side, baseIndex, heading, points: [start], lengths: [0], phase: 'trace', shotDist: 0, outcome: null };
+  return { side, baseIndex, heading, points: [start], travelled: 0, touching: -1, touchTime: 0, inside: false, grace: 0, slipped: 0, phase: 'trace', outcome: null };
 }
 
 function hazardAt(world, p) {
@@ -85,119 +228,122 @@ function hazardAt(world, p) {
   return world.holes.some((h) => dist(h, p) <= h.r) ? 'hole' : null;
 }
 
-const targetAt = (world, side, p) =>
-  world.bases[opponent(side)].findIndex((b) => b.alive && dist(b, p) <= b.r);
+/** Index of the opposing live base the point is inside (with HIT_PAD), or -1. */
+export function baseUnder(world, side, p) {
+  const foes = world.bases[opponent(side)];
+  let best = -1;
+  foes.forEach((b, i) => {
+    if (b.alive && dist(b, p) <= b.r + HIT_PAD && (best < 0 || dist(b, p) < dist(foes[best], p))) best = i;
+  });
+  return best;
+}
 
-export const tipOf = (turn) => turn.points[turn.points.length - 1];
-
-/** Advances a tracing turn by dt seconds with steer in [-1, 1]. */
+/** Advances a tracing turn by dt seconds; steer in [-1, 1] turns toward the traveller's right. The tracer slows inside an enemy base and stays tappable for a short grace after leaving. Passing over bases never scores. */
 export function stepTrace(world, turn, dt, steer) {
   if (turn.phase !== 'trace') return turn;
   const fwd = forwardHeading(turn.side);
-  const heading = fwd + clamp(wrapAngle(turn.heading + clamp(steer, -1, 1) * TURN_RATE * dt - fwd),
-    -MAX_DEVIATION, MAX_DEVIATION);
-  let remaining = TRACER_SPEED * dt;
-  const points = [...turn.points];
-  const lengths = [...turn.lengths];
+  const heading = fwd + clamp(wrapAngle(turn.heading + clamp(steer, -1, 1) * TRACER.turnRate * dt - fwd),
+    -TRACER.maxDeviation, TRACER.maxDeviation);
+  const distance = TRACER.speed * (turn.inside ? TRACER.slowdown : 1) * dt;
+  let remaining = distance;
+  const added = [];
+  let tip = tipOf(turn);
   while (remaining > 1e-9) {
-    const d = Math.min(STEP, remaining);
+    const d = Math.min(TRACER.step, remaining);
     remaining -= d;
-    const tip = points[points.length - 1];
-    const p = { x: tip.x + Math.cos(heading) * d, y: tip.y + Math.sin(heading) * d };
-    points.push(p);
-    lengths.push(lengths[lengths.length - 1] + d);
-    const hazard = hazardAt(world, p);
-    if (hazard) return { ...turn, heading, points, lengths, phase: 'done', outcome: { kind: 'miss', cause: hazard, by: 'tracer', at: p } };
-  }
-  return { ...turn, heading, points, lengths };
-}
-
-export const fire = (turn) => (turn.phase === 'trace' ? { ...turn, phase: 'shot', shotDist: 0 } : turn);
-
-/** Position at arc length d along the drawn path, extended straight past the tip. */
-export function pointAlong(turn, d) {
-  const { points, lengths, heading } = turn;
-  const total = lengths[lengths.length - 1];
-  if (d >= total) {
-    const tip = points[points.length - 1];
-    return { x: tip.x + Math.cos(heading) * (d - total), y: tip.y + Math.sin(heading) * (d - total) };
-  }
-  let lo = 0;
-  let hi = lengths.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (lengths[mid] <= d) lo = mid; else hi = mid;
-  }
-  const span = lengths[hi] - lengths[lo] || 1;
-  const t = (d - lengths[lo]) / span;
-  return { x: points[lo].x + (points[hi].x - points[lo].x) * t, y: points[lo].y + (points[hi].y - points[lo].y) * t };
-}
-
-function destroy(world, side, index) {
-  const bases = world.bases[side].map((b, i) => (i === index ? { ...b, alive: false } : b));
-  return { ...world, bases: { ...world.bases, [side]: bases } };
-}
-
-/** Advances a fired shot; returns the possibly updated world and turn. */
-export function stepShot(world, turn, dt) {
-  if (turn.phase !== 'shot') return { world, turn };
-  let d = turn.shotDist;
-  const end = d + SHOT_SPEED * dt;
-  while (d < end) {
-    d = Math.min(end, d + STEP);
-    const p = pointAlong(turn, d);
-    const hit = targetAt(world, turn.side, p);
-    if (hit >= 0) {
-      return {
-        world: destroy(world, opponent(turn.side), hit),
-        turn: { ...turn, shotDist: d, phase: 'done', outcome: { kind: 'hit', index: hit, at: p } },
-      };
+    tip = { x: tip.x + Math.cos(heading) * d, y: tip.y + Math.sin(heading) * d };
+    added.push(tip);
+    const hazard = hazardAt(world, tip);
+    if (hazard) {
+      return { ...turn, heading, points: turn.points.concat(added), travelled: turn.travelled + distance - remaining,
+        touching: -1, touchTime: 0, inside: false, grace: 0, slipped: turn.slipped + (turn.touching >= 0 ? 1 : 0),
+        phase: 'done', outcome: { kind: 'miss', cause: hazard, at: tip } };
     }
-    const hazard = hazardAt(world, p);
-    if (hazard) return { world, turn: { ...turn, shotDist: d, phase: 'done', outcome: { kind: 'miss', cause: hazard, by: 'shot', at: p } } };
   }
-  return { world, turn: { ...turn, shotDist: d } };
+  const under = baseUnder(world, turn.side, tip);
+  const lingering = under < 0 && turn.touching >= 0 && turn.grace > dt;
+  const touching = under >= 0 ? under : lingering ? turn.touching : -1;
+  const grace = under >= 0 ? TRACER.grace : lingering ? turn.grace - dt : 0;
+  const slipped = turn.slipped + (turn.touching >= 0 && touching !== turn.touching && under < 0 ? 1 : 0);
+  const touchTime = touching >= 0 && touching === turn.touching ? turn.touchTime + dt : 0;
+  return { ...turn, heading, points: turn.points.concat(added), travelled: turn.travelled + distance, touching, touchTime, inside: under >= 0, grace, slipped };
 }
 
-/** Index of the opposing base a shot fired now would hit, or -1. */
-export function predictHit(world, turn) {
-  const start = turn.lengths[turn.lengths.length - 1];
-  for (let d = start; d < start + W + H; d += STEP) {
-    const p = pointAlong(turn, d);
-    const hit = targetAt(world, turn.side, p);
-    if (hit >= 0) return hit;
-    if (hazardAt(world, p)) return -1;
-  }
-  return -1;
+/** Resolves a tap: hits the base the tip is touching (grace included), otherwise the turn ends as a miss. */
+export function tap(world, turn) {
+  if (turn.phase !== 'trace') return { world, turn };
+  const at = tipOf(turn);
+  const foe = opponent(turn.side);
+  const index = turn.touching;
+  if (index < 0 || !world.bases[foe][index]?.alive) return { world, turn: { ...turn, phase: 'done', outcome: { kind: 'miss', cause: 'tap', at } } };
+  const bases = world.bases[foe].map((b, i) => (i === index ? { ...b, alive: false } : b));
+  return { world: withBases(world, foe, bases), turn: { ...turn, phase: 'done', outcome: { kind: 'hit', index, at } } };
 }
 
-/** Chooses the AI's launch base, target and aim error. */
-export function planAi(world, side, rand, aimSd = AI_AIM_SD) {
-  const own = aliveIndices(world, side);
-  const foes = aliveIndices(world, opponent(side));
-  if (!own.length || !foes.length) throw new Error('AI has no legal move');
-  const baseIndex = own[Math.floor(rand() * own.length)];
-  const base = world.bases[side][baseIndex];
-  const targetIndex = foes.reduce((best, i) =>
-    Math.abs(world.bases[opponent(side)][i].x - base.x) < Math.abs(world.bases[opponent(side)][best].x - base.x) ? i : best);
-  const extra = 10 + rand() * 50;
-  const fireLine = side === 'enemy' ? ZONES.holes.bottom + extra : ZONES.holes.top - extra;
-  return { baseIndex, targetIndex, aimError: gaussian(rand) * aimSd, fireLine };
-}
-
-/** AI input for one frame: steer toward the target while dodging holes, fire on crossing the planned fire line. */
-export function aiInput(world, turn, plan) {
+function steerToward(world, turn, target, aimOffset, eye) {
   const tip = tipOf(turn);
-  const target = world.bases[opponent(turn.side)][plan.targetIndex];
-  const desired = Math.atan2(target.y - tip.y, target.x - tip.x) + plan.aimError;
-  let steer = clamp(wrapAngle(desired - turn.heading) * 3, -1, 1);
+  const desired = Math.atan2(target.y - tip.y, target.x + aimOffset * target.r - tip.x);
+  let steer = clamp(wrapAngle(desired - turn.heading) * 3 + eye.wobble * Math.sin(turn.travelled / 23 + eye.wobblePhase), -1, 1);
   const dir = { x: Math.cos(turn.heading), y: Math.sin(turn.heading) };
   for (const h of world.holes) {
     const rel = { x: h.x - tip.x, y: h.y - tip.y };
     const along = rel.x * dir.x + rel.y * dir.y;
     const across = rel.x * dir.y - rel.y * dir.x;
-    if (along > 0 && along < 70 && Math.abs(across) < h.r + 10) steer = across > 0 ? 1 : -1;
+    if (along > 0 && along < eye.lookahead && Math.abs(across) < h.r * eye.holeScale + eye.holeMargin) steer = across > 0 ? 1 : -1;
   }
-  const pastLine = turn.side === 'enemy' ? tip.y > plan.fireLine : tip.y < plan.fireLine;
-  return { steer, fire: pastLine };
+  return steer;
+}
+
+function wouldReach(world, side, baseIndex, targetIndex) {
+  let turn = startTurn(world, side, baseIndex);
+  const target = world.bases[opponent(side)][targetIndex];
+  for (let f = 0; f < 1200 && turn.phase === 'trace'; f++) {
+    turn = stepTrace(world, turn, 1 / 30, steerToward(world, turn, target, 0, PERFECT_EYE));
+    if (turn.touching === targetIndex) return true;
+  }
+  return false;
+}
+
+/** Chooses the AI's launch base, target, aim offset in base radii, reaction delay, early fumble and imperfect hole-spotting eye. */
+export function planAi(world, side, rand, difficulty = 'medium') {
+  const level = AI_LEVELS[difficulty] ?? AI_LEVELS.medium;
+  const own = aliveIndices(world, side);
+  const foes = aliveIndices(world, opponent(side));
+  if (!own.length || !foes.length) throw new Error('AI has no legal move');
+  const pairs = own.flatMap((b) => foes.map((t) => [b, t]));
+  for (let i = pairs.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+  }
+  const scouted = pairs.slice(0, level.scout);
+  const [baseIndex, targetIndex] = scouted.find(([b, t]) => wouldReach(world, side, b, t)) ?? scouted[0];
+  const fumbleAt = rand() < level.fumble ? 60 + rand() * 240 : null;
+  const eye = {
+    lookahead: level.lookahead * (0.7 + rand() * 0.6),
+    holeScale: level.holeScale * (0.8 + rand() * 0.4),
+    holeMargin: 4,
+    wobble: level.wobble * (0.5 + rand()),
+    wobblePhase: rand() * Math.PI * 2,
+  };
+  return { baseIndex, targetIndex, aimOffset: gaussian(rand) * level.aimSd, reaction: level.reaction * (0.6 + rand() * 0.8), fumbleAt, eye };
+}
+
+/** AI input for one frame: steer toward the target, dodge holes, tap once the tip has been on a base long enough. */
+export function aiInput(world, turn, plan) {
+  const target = world.bases[opponent(turn.side)][plan.targetIndex];
+  const steer = steerToward(world, turn, target, plan.aimOffset, plan.eye);
+  const fumble = plan.fumbleAt !== null && turn.travelled >= plan.fumbleAt;
+  return { steer, tap: fumble || (turn.touching >= 0 && turn.touchTime >= plan.reaction) };
+}
+
+/** Plays one full AI turn at a fixed frame rate; returns the new world and finished turn. */
+export function playAiTurn(world, side, rand, difficulty, dt = 1 / 60) {
+  const plan = planAi(world, side, rand, difficulty);
+  let turn = startTurn(world, side, plan.baseIndex);
+  let w = world;
+  for (let f = 0; f < 5000 && turn.phase === 'trace'; f++) {
+    const cmd = aiInput(w, turn, plan);
+    ({ world: w, turn } = cmd.tap ? tap(w, turn) : { world: w, turn: stepTrace(w, turn, dt, cmd.steer) });
+  }
+  return { world: w, turn };
 }

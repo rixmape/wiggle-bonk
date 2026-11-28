@@ -1,132 +1,275 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  W, H, ZONES, BASE_R, createWorld, startTurn, stepTrace, fire, stepShot, pointAlong,
-  loser, planAi, aiInput, rng, predictHit,
+  W, H, ZONES, HIT_PAD, TRACER, DEFAULT_SETTINGS, SETTINGS_SPEC, DIFFICULTIES, clampSettings, createWorld, randomBases, rng,
+  startTurn, stepTrace, tap, loser, withBases, addBase, moveBase, removeBase, validatePlacement, clampToZone, gridFit,
+  playAiTurn, opponent, aliveIndices,
 } from '../src/logic.js';
 
-const emptyWorld = (enemy = [{ x: 180, y: 120, r: BASE_R, alive: true }]) => ({
-  holes: [],
-  bases: { enemy, player: [{ x: 180, y: ZONES.playerY, r: BASE_R, alive: true }] },
+const R = 24;
+const field = (enemy = [{ x: 180, y: 150, r: R, alive: true }], holes = []) => ({
+  holes, baseR: R, baseCount: enemy.length, bases: { enemy, player: [{ x: 180, y: 600, r: R, alive: true }] },
 });
-
-const run = (world, turn, steer = 0, maxT = 20) => {
-  for (let t = 0; t < maxT && turn.phase === 'shot'; t += 1 / 60) ({ world, turn } = stepShot(world, turn, 1 / 60));
-  for (let t = 0; t < maxT && turn.phase === 'trace'; t += 1 / 60) turn = stepTrace(world, turn, 1 / 60, steer);
-  return { world, turn };
+const advance = (world, turn, seconds, steer = 0) => {
+  for (let t = 0; t < seconds && turn.phase === 'trace'; t += 1 / 60) turn = stepTrace(world, turn, 1 / 60, steer);
+  return turn;
+};
+const traceUntil = (world, turn, pred) => {
+  for (let f = 0; f < 3000 && turn.phase === 'trace' && !pred(turn); f++) turn = stepTrace(world, turn, 1 / 60, 0);
+  return turn;
 };
 
-test('world is deterministic and respects zones', () => {
-  for (let seed = 1; seed <= 200; seed++) {
-    const w = createWorld(seed);
-    assert.deepEqual(w, createWorld(seed));
-    assert.equal(w.bases.enemy.length, 4);
-    assert.equal(w.bases.player.length, 4);
-    for (const b of w.bases.enemy) {
-      assert.ok(b.y - b.r >= ZONES.enemy.top && b.y + b.r <= ZONES.enemy.bottom);
-      assert.ok(b.x - b.r >= 0 && b.x + b.r <= W);
-    }
-    for (const h of w.holes) assert.ok(h.y - h.r >= ZONES.holes.top && h.y + h.r <= ZONES.holes.bottom);
-    const all = [...w.bases.enemy, ...w.holes];
-    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-      const [a, b] = [all[i], all[j]];
-      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r);
-    }
+test('holes occupy a quarter of the screen height between the base zones', () => {
+  assert.equal((ZONES.holes.bottom - ZONES.holes.top) / H, 0.25);
+  assert.ok(ZONES.enemy.bottom < ZONES.holes.top && ZONES.holes.bottom < ZONES.player.top);
+  for (const [a, b] of [['enemy', 'player'], ['holes', 'holes']]) {
+    assert.equal(ZONES[a].top, H - ZONES[b].bottom, 'zones mirror so pass-and-play flips cleanly');
   }
 });
 
-test('holes cover about a quarter of the screen height', () => {
-  assert.equal((ZONES.holes.bottom - ZONES.holes.top) / H, 0.25);
-});
-
-test('tracer goes straight up without steering and ends at the top edge', () => {
-  const world = emptyWorld([]);
-  const { turn } = run(world, startTurn(world, 'player', 0));
-  assert.equal(turn.phase, 'done');
-  assert.deepEqual([turn.outcome.kind, turn.outcome.cause], ['miss', 'edge']);
-  for (const p of turn.points) assert.ok(Math.abs(p.x - 180) < 1e-9);
-});
-
-test('positive steer bends the player tracer right, negative left', () => {
-  const world = emptyWorld([]);
-  let right = startTurn(world, 'player', 0);
-  let left = right;
-  for (let i = 0; i < 60; i++) { right = stepTrace(world, right, 1 / 60, 1); left = stepTrace(world, left, 1 / 60, -1); }
-  assert.ok(right.points.at(-1).x > 180 && left.points.at(-1).x < 180);
-});
-
-test('steering is capped so the tracer cannot loop back', () => {
-  const world = emptyWorld([]);
-  let turn = startTurn(world, 'player', 0);
-  for (let i = 0; i < 600 && turn.phase === 'trace'; i++) turn = stepTrace(world, turn, 1 / 60, 1);
-  for (let i = 1; i < turn.points.length; i++) assert.ok(turn.points[i].y <= turn.points[i - 1].y + 1e-9);
-});
-
-test('tracer touching a hole ends the turn', () => {
-  const world = { ...emptyWorld([]), holes: [{ x: 180, y: 300, r: 10 }] };
-  const { turn } = run(world, startTurn(world, 'player', 0));
-  assert.deepEqual([turn.outcome.kind, turn.outcome.cause, turn.outcome.by], ['miss', 'hole', 'tracer']);
-});
-
-test('shot retraces the drawn curve then continues straight', () => {
-  const world = emptyWorld([]);
-  let turn = startTurn(world, 'player', 0);
-  for (let i = 0; i < 60; i++) turn = stepTrace(world, turn, 1 / 60, 1);
-  const mid = Math.floor(turn.points.length / 2);
-  const p = pointAlong(turn, turn.lengths[mid]);
-  assert.ok(Math.hypot(p.x - turn.points[mid].x, p.y - turn.points[mid].y) < 1e-9);
-  const tip = turn.points.at(-1);
-  const beyond = pointAlong(turn, turn.lengths.at(-1) + 50);
-  assert.ok(Math.abs(beyond.x - (tip.x + Math.cos(turn.heading) * 50)) < 1e-9);
-});
-
-test('a fired shot destroys the enemy base it reaches', () => {
-  const world = emptyWorld();
-  let turn = startTurn(world, 'player', 0);
-  for (let i = 0; i < 30; i++) turn = stepTrace(world, turn, 1 / 60, 0);
-  assert.equal(predictHit(world, turn), 0);
-  const res = run(world, fire(turn));
-  assert.equal(res.turn.outcome.kind, 'hit');
+test('tap scores only while the tip is touching an enemy base, and destroys it', () => {
+  const world = field();
+  const turn = traceUntil(world, startTurn(world, 'player', 0), (t) => t.touching === 0);
+  assert.equal(turn.phase, 'trace');
+  const res = tap(world, turn);
+  assert.deepEqual([res.turn.phase, res.turn.outcome.kind, res.turn.outcome.index], ['done', 'hit', 0]);
   assert.equal(res.world.bases.enemy[0].alive, false);
   assert.equal(world.bases.enemy[0].alive, true);
   assert.equal(loser(res.world), 'enemy');
 });
 
-test('a shot that misses every base ends on the edge', () => {
-  const world = emptyWorld([{ x: 40, y: 120, r: BASE_R, alive: true }]);
-  let turn = startTurn(world, 'player', 0);
-  for (let i = 0; i < 10; i++) turn = stepTrace(world, turn, 1 / 60, 0);
-  const res = run(world, fire(turn));
-  assert.deepEqual([res.turn.outcome.kind, res.turn.outcome.by], ['miss', 'shot']);
+test('tap with the tip away from every base is a miss that ends the turn', () => {
+  const world = field();
+  const turn = advance(world, startTurn(world, 'player', 0), 0.5);
+  assert.equal(turn.touching, -1);
+  const res = tap(world, turn);
+  assert.deepEqual([res.turn.phase, res.turn.outcome.kind, res.turn.outcome.cause], ['done', 'miss', 'tap']);
+  assert.equal(res.world, world);
 });
 
-test('destroyed bases cannot launch and are not hit again', () => {
-  const world = emptyWorld([{ x: 180, y: 120, r: BASE_R, alive: false }]);
-  assert.throws(() => startTurn(world, 'enemy', 0));
-  let turn = startTurn(world, 'player', 0);
-  turn = stepTrace(world, turn, 0.1, 0);
-  assert.equal(run(world, fire(turn)).turn.outcome.cause, 'edge');
+test('passing through a base without tapping never scores', () => {
+  const world = field();
+  const turn = advance(world, startTurn(world, 'player', 0), 20);
+  assert.deepEqual([turn.outcome.kind, turn.outcome.cause], ['miss', 'edge']);
+  assert.ok(turn.points.some((p) => Math.hypot(p.x - 180, p.y - 150) < R));
 });
 
-test('AI wins a fair share of turns and always terminates', () => {
-  let hits = 0;
-  const N = 300;
-  for (let s = 0; s < N; s++) {
-    const world = createWorld(s + 1000);
-    const rand = rng(s);
-    const plan = planAi(world, 'enemy', rand);
-    let turn = startTurn(world, 'enemy', plan.baseIndex);
-    let w = world;
-    for (let f = 0; f < 3000 && turn.phase !== 'done'; f++) {
-      if (turn.phase === 'trace') {
-        const cmd = aiInput(w, turn, plan);
-        turn = cmd.fire ? fire(turn) : stepTrace(w, turn, 1 / 60, cmd.steer);
-      } else ({ world: w, turn } = stepShot(w, turn, 1 / 60));
+test('the hit window is the base radius plus a small pad', () => {
+  const world = field();
+  const entered = traceUntil(world, startTurn(world, 'player', 0), (t) => t.touching === 0);
+  const tip = entered.points.at(-1);
+  assert.ok(Math.hypot(tip.x - 180, tip.y - 150) <= R + HIT_PAD);
+  assert.ok(Math.hypot(tip.x - 180, tip.y - 150) > R + HIT_PAD - 3);
+});
+
+test('the tracer slows down while the tip is inside an enemy base', () => {
+  const world = field();
+  const inside = traceUntil(world, startTurn(world, 'player', 0), (t) => t.inside);
+  const outside = startTurn(world, 'player', 0);
+  const step = (t) => stepTrace(world, t, 0.1, 0).travelled - t.travelled;
+  assert.ok(Math.abs(step(inside) - TRACER.speed * TRACER.slowdown * 0.1) < 1e-9);
+  assert.ok(Math.abs(step(outside) - TRACER.speed * 0.1) < 1e-9);
+  const out = traceUntil(world, inside, (t) => !t.inside);
+  const window = (out.travelled - inside.travelled) / (TRACER.speed * TRACER.slowdown);
+  assert.ok(window > 0.8, `time inside ${window.toFixed(2)}s`);
+});
+
+test('a tap just after the tip leaves still scores, within the grace only', () => {
+  const world = field();
+  const left = traceUntil(world, traceUntil(world, startTurn(world, 'player', 0), (t) => t.inside), (t) => !t.inside);
+  assert.equal(left.touching, 0, 'still tappable in the grace');
+  assert.equal(tap(world, left).turn.outcome.kind, 'hit');
+  const late = traceUntil(world, left, (t) => t.touching === -1);
+  assert.equal(late.slipped, 1, 'leaving without a tap is counted as a slip');
+  assert.ok(late.travelled - left.travelled <= TRACER.speed * (TRACER.grace + 1 / 60) + 1e-9);
+  assert.equal(tap(world, late).turn.outcome.cause, 'tap');
+  assert.equal(advance(world, late, 20).slipped, 1);
+});
+
+test('straight unsteered launches rarely touch an enemy blip at default settings', () => {
+  let launches = 0;
+  let touched = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const { world: w0 } = createWorld(seed);
+    const world = withBases(w0, 'player', randomBases(rng(seed * 7 + 3), 'player', w0.baseCount, w0.baseR));
+    for (const i of aliveIndices(world, 'player')) {
+      let t = startTurn(world, 'player', i);
+      let hit = false;
+      while (t.phase === 'trace') { t = stepTrace(world, t, 1 / 60, 0); hit ||= t.touching >= 0; }
+      launches++;
+      if (hit) touched++;
     }
-    assert.equal(turn.phase, 'done');
-    if (turn.outcome.kind === 'hit') hits++;
   }
-  const rate = hits / N;
-  console.log(`AI enemy hit rate: ${rate.toFixed(3)} over ${N} seeded turns`);
-  assert.ok(rate > 0.25 && rate < 0.9, `hit rate ${rate}`);
+  const rate = touched / launches;
+  console.log(`straight-launch touch rate: ${rate.toFixed(3)} over ${launches} launches`);
+  assert.ok(rate < 0.2, `rate ${rate}`);
+});
+
+test('every enemy lane gets a guard gobbler when the hole budget allows', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const { world } = createWorld(seed);
+    for (const e of world.bases.enemy) assert.ok(world.holes.some((h) => Math.abs(h.x - e.x) < 4), `seed ${seed} lane at ${e.x}`);
+  }
+  assert.equal(createWorld(1, { holeCount: 2 }).world.holes.length, 2);
+  assert.equal(createWorld(1, { holeCount: 0 }).world.holes.length, 0);
+});
+
+test('touch time accumulates while the tip stays on the same base', () => {
+  const world = field();
+  let turn = traceUntil(world, startTurn(world, 'player', 0), (t) => t.touching === 0);
+  turn = stepTrace(world, turn, 1 / 60, 0);
+  turn = stepTrace(world, turn, 1 / 60, 0);
+  assert.ok(Math.abs(turn.touchTime - 2 / 60) < 1e-9);
+});
+
+test('destroyed bases cannot be hit or launched from', () => {
+  const world = field([{ x: 180, y: 150, r: R, alive: false }]);
+  assert.throws(() => startTurn(world, 'enemy', 0));
+  const turn = advance(world, startTurn(world, 'player', 0), 3.3);
+  assert.equal(turn.touching, -1);
+  assert.equal(tap(world, turn).turn.outcome.kind, 'miss');
+});
+
+test('holes and edges end the turn', () => {
+  const holed = field([], [{ x: 180, y: 380, r: 12 }]);
+  assert.equal(advance(holed, startTurn(holed, 'player', 0), 20).outcome.cause, 'hole');
+  const open = field([]);
+  const t = advance(open, startTurn(open, 'player', 0), 20, 1);
+  assert.equal(t.outcome.cause, 'edge');
+  assert.ok(t.points.at(-1).x > W - 3);
+});
+
+test('steering is relative to the traveller and cannot loop back', () => {
+  const world = field();
+  const up = advance(world, startTurn(world, 'player', 0), 1, 1);
+  const down = advance(world, startTurn(world, 'enemy', 0), 1, 1);
+  assert.ok(up.points.at(-1).x > 180, 'player steer right goes screen right');
+  assert.ok(down.points.at(-1).x < 180, 'enemy steer right goes toward its own right');
+  const long = advance(world, startTurn(world, 'player', 0), 20, -1);
+  for (let i = 1; i < long.points.length; i++) assert.ok(long.points[i].y <= long.points[i - 1].y + 1e-9);
+});
+
+test('settings clamp to their ranges and survive garbage', () => {
+  assert.deepEqual(clampSettings(undefined), { ...DEFAULT_SETTINGS });
+  assert.deepEqual(clampSettings('junk'), { ...DEFAULT_SETTINGS });
+  const wild = clampSettings({ holeSize: 999, holeCount: -4, baseSize: 'big', baseCount: 3.6, tiltSensitivity: '1.234', difficulty: 'nightmare', sound: 'yes', vibration: false, neutralTilt: 400 });
+  assert.equal(wild.holeSize, SETTINGS_SPEC.holeSize.max);
+  assert.equal(wild.holeCount, SETTINGS_SPEC.holeCount.min);
+  assert.equal(wild.baseSize, SETTINGS_SPEC.baseSize.fallback);
+  assert.equal(wild.baseCount, 4);
+  assert.equal(wild.tiltSensitivity, 1.2);
+  assert.equal(wild.difficulty, 'medium');
+  assert.equal(wild.sound, true);
+  assert.equal(wild.vibration, false);
+  assert.equal(wild.neutralTilt, 60);
+  assert.equal(clampSettings({ holeCount: '', baseCount: null }).holeCount, SETTINGS_SPEC.holeCount.fallback);
+  assert.equal(clampSettings({ baseCount: Infinity }).baseCount, SETTINGS_SPEC.baseCount.fallback);
+  assert.deepEqual(clampSettings(clampSettings({ holeSize: 13 })), clampSettings({ holeSize: 13 }));
+});
+
+test('world generation is deterministic and respects zones', () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const { world } = createWorld(seed);
+    assert.deepEqual(world, createWorld(seed).world);
+    assert.equal(world.bases.enemy.length, DEFAULT_SETTINGS.baseCount);
+    assert.equal(validatePlacement(world.bases.enemy, 'enemy', world.baseR, world.baseCount).ok, true);
+    for (const h of world.holes) {
+      assert.ok(h.y - h.r >= ZONES.holes.top - 1e-9 && h.y + h.r <= ZONES.holes.bottom + 1e-9);
+      assert.ok(h.x - h.r >= 0 && h.x + h.r <= W);
+    }
+  }
+});
+
+test('generation never hangs and auto-adjusts at extreme settings', () => {
+  const corners = [];
+  for (const holeSize of [8, 26]) for (const holeCount of [0, 14]) for (const baseSize of [16, 34]) for (const baseCount of [1, 8]) corners.push({ holeSize, holeCount, baseSize, baseCount });
+  for (const s of corners) {
+    for (let seed = 1; seed <= 5; seed++) {
+      const t0 = performance.now();
+      const { world, notes } = createWorld(seed, s);
+      assert.ok(performance.now() - t0 < 500, 'generation is fast');
+      assert.equal(world.bases.enemy.length, s.baseCount);
+      assert.ok(world.holes.length <= s.holeCount);
+      assert.equal(validatePlacement(world.bases.enemy, 'enemy', world.baseR, s.baseCount).ok, true);
+      if (world.holes.length < s.holeCount) assert.ok(notes.some((n) => n.includes('gobblers')));
+      for (let i = 0; i < world.holes.length; i++) for (let j = i + 1; j < world.holes.length; j++) {
+        const [a, b] = [world.holes[i], world.holes[j]];
+        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r);
+      }
+    }
+  }
+  const crowded = createWorld(1, { holeSize: 26, holeCount: 14 });
+  assert.ok(crowded.notes.length > 0 && crowded.world.holes.length > 0);
+});
+
+test('random bases always fit, falling back to a grid', () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const bases = randomBases(rng(seed), 'player', 8, 34);
+    assert.equal(validatePlacement(bases, 'player', 34, 8).ok, true);
+  }
+  assert.equal(gridFit(50, 34, ZONES.player, 8), null);
+});
+
+test('manual placement keeps bases in the zone, apart, and at the right count', () => {
+  let bases = [];
+  let res = addBase(bases, { x: -50, y: 9999 }, 'player', R, 3);
+  assert.ok(res.ok);
+  bases = res.bases;
+  assert.deepEqual({ x: bases[0].x, y: bases[0].y }, clampToZone({ x: -50, y: 9999 }, 'player', R));
+  res = addBase(bases, { x: bases[0].x + 10, y: bases[0].y }, 'player', R, 3);
+  assert.deepEqual([res.ok, res.reason], [false, 'overlap']);
+  bases = addBase(bases, { x: 180, y: 600 }, 'player', R, 3).bases;
+  bases = addBase(bases, { x: 300, y: 560 }, 'player', R, 3).bases;
+  assert.equal(addBase(bases, { x: 100, y: 540 }, 'player', R, 3).reason, 'full');
+  assert.equal(validatePlacement(bases, 'player', R, 3).ok, true);
+  assert.equal(moveBase(bases, 1, { x: 300, y: 560 }, 'player').reason, 'overlap');
+  const moved = moveBase(bases, 1, { x: 180, y: 0 }, 'player');
+  assert.ok(moved.ok && moved.bases[1].y === ZONES.player.top + R);
+  assert.equal(validatePlacement(removeBase(bases, 0), 'player', R, 3).reason, 'too-few');
+  assert.equal(validatePlacement([...bases.slice(0, 2), { ...bases[2], y: 100 }], 'player', R, 3).reason, 'outside');
+  assert.equal(validatePlacement([bases[0], bases[1], { ...bases[1], x: bases[1].x + 5 }], 'player', R, 3).reason, 'overlap');
+});
+
+test('AI turns terminate, bots make human mistakes, and harder bots hit more often', () => {
+  const rates = {};
+  for (const difficulty of DIFFICULTIES) {
+    const counts = { hit: 0, hole: 0, edge: 0, tap: 0 };
+    const N = 400;
+    for (let s = 0; s < N; s++) {
+      const { world } = createWorld(s + 500);
+      const full = withBases(world, 'player', randomBases(rng(s + 9), 'player', world.baseCount, world.baseR));
+      const { turn } = playAiTurn(full, 'enemy', rng(s), difficulty);
+      assert.equal(turn.phase, 'done');
+      counts[turn.outcome.kind === 'hit' ? 'hit' : turn.outcome.cause]++;
+    }
+    rates[difficulty] = Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, v / N]));
+  }
+  console.log('AI outcome rates per turn:', JSON.stringify(rates));
+  const target = { easy: 0.3, medium: 0.45, hard: 0.6 };
+  for (const d of DIFFICULTIES) {
+    assert.ok(Math.abs(rates[d].hit - target[d]) < 0.07, `${d} hit rate ${rates[d].hit}`);
+    assert.ok(rates[d].hole > 0.02, `${d} falls into holes sometimes: ${rates[d].hole}`);
+  }
+  assert.ok(rates.easy.hole > rates.hard.hole);
+});
+
+test('AI-vs-AI games finish at every difficulty and at extreme settings', () => {
+  const configs = [{}, { holeCount: 14, holeSize: 26 }, { baseCount: 8, baseSize: 16 }, { baseCount: 1, holeCount: 0 }];
+  for (const difficulty of DIFFICULTIES) {
+    for (const [k, cfg] of configs.entries()) {
+      const seed = 31 + k;
+      const rand = rng(seed);
+      const { world: w0 } = createWorld(seed, cfg);
+      let world = withBases(w0, 'player', randomBases(rand, 'player', w0.baseCount, w0.baseR));
+      let side = 'player';
+      let turns = 0;
+      while (!loser(world) && turns < 3000) {
+        ({ world } = playAiTurn(world, side, rand, difficulty));
+        side = opponent(side);
+        turns++;
+      }
+      assert.ok(loser(world), `${difficulty} ${JSON.stringify(cfg)} finished in ${turns} turns`);
+      assert.equal(aliveIndices(world, loser(world)).length, 0);
+    }
+  }
 });

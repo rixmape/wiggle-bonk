@@ -1,10 +1,12 @@
 {
   "name": "Tracer",
   "short_name": "Tracer",
+  "description": "Tilt a wiggly line. Tap to bonk.",
   "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "portrait",
-  "background_color": "#213a5d",
-  "theme_color": "#213a5d",
+  "background_color": "#6c3cf0",
+  "theme_color": "#6c3cf0",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }
