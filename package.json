@@ -1,0 +1,10 @@
+{
+  "name": "tracer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "./check.sh",
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  }
+}
