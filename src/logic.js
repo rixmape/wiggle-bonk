@@ -1,4 +1,4 @@
-/** Pure, seeded game rules for Tracer: settings, world generation, placement, tracer, tap rule and AI. */
+/** Pure, seeded game rules for Wiggle Bonk: settings, world generation, placement, tracer, tap rule, AI, matches and daily boards. */
 export const W = 360;
 export const H = 760;
 export const ZONES = {
@@ -29,7 +29,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   neutralTilt: 0,
   calibrated: false,
   tutorialSeen: false,
+  tapGuide: true,
 });
+export const BOARD_KEYS = ['holeSize', 'holeCount', 'baseSize', 'baseCount'];
 
 export const AI_LEVELS = {
   easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55 },
@@ -71,7 +73,7 @@ export function clampSettings(raw) {
     out[key] = Number.isFinite(n) ? Number(snap(clamp(n, spec.min, spec.max), spec.step).toFixed(2)) : spec.fallback;
   }
   out.difficulty = DIFFICULTIES.includes(src.difficulty) ? src.difficulty : DEFAULT_SETTINGS.difficulty;
-  for (const key of ['sound', 'vibration', 'calibrated', 'tutorialSeen']) {
+  for (const key of ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide']) {
     out[key] = typeof src[key] === 'boolean' ? src[key] : DEFAULT_SETTINGS[key];
   }
   const tilt = Number(src.neutralTilt);
@@ -346,4 +348,149 @@ export function playAiTurn(world, side, rand, difficulty, dt = 1 / 60) {
     ({ world: w, turn } = cmd.tap ? tap(w, turn) : { world: w, turn: stepTrace(w, turn, dt, cmd.steer) });
   }
   return { world: w, turn };
+}
+
+export const MATCH = { rounds: 5, toWin: 3 };
+
+export const newMatch = () => ({ wins: { player: 0, enemy: 0 }, history: [], winner: null });
+
+/** Records a finished round; the first side to MATCH.toWin round wins takes the best-of-five match. */
+export function recordRound(match, winner) {
+  if (!SIDES.includes(winner)) throw new Error(`unknown side ${winner}`);
+  if (match.winner) return match;
+  const wins = { ...match.wins, [winner]: match.wins[winner] + 1 };
+  return { wins, history: [...match.history, winner], winner: wins[winner] >= MATCH.toWin ? winner : null };
+}
+
+export const roundNumber = (match) => match.history.length + 1;
+
+/** Side that launches first in a round: the player opens odd rounds, the opponent even ones. */
+export const firstSide = (round) => (round % 2 === 1 ? 'player' : 'enemy');
+
+/** Seed for a given round of a match, derived from the match seed. */
+export const roundSeed = (seed, round) => (seed + Math.imul(round - 1, 0x9e3779b1)) >>> 0;
+
+/** UTC calendar date as YYYY-MM-DD, so the daily board flips at the same moment worldwide. */
+export function dateKey(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+
+/** FNV-1a hash of the UTC date, so everyone gets the same daily board on the same day. */
+export function dailySeed(date) {
+  let h = 0x811c9dc5;
+  for (const ch of `daily:${dateKey(date)}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return h >>> 0;
+}
+
+export const DAILY = Object.freeze({ difficulty: 'medium', board: Object.fromEntries(BOARD_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) });
+
+/** Total length of a polyline. */
+export const pathLength = (points) => points.reduce((sum, p, i) => (i ? sum + dist(points[i - 1], p) : 0), 0);
+
+/** Prefix of a polyline up to a travelled distance, ending on an interpolated point. */
+export function pathUntil(points, distance) {
+  if (!points.length) return [];
+  const out = [points[0]];
+  let left = Math.max(0, distance);
+  for (let i = 1; i < points.length; i++) {
+    const d = dist(points[i - 1], points[i]);
+    if (d >= left) {
+      if (left > 0) {
+        const k = left / d;
+        out.push({ x: points[i - 1].x + (points[i].x - points[i - 1].x) * k, y: points[i - 1].y + (points[i].y - points[i - 1].y) * k });
+      }
+      return out;
+    }
+    left -= d;
+    out.push(points[i]);
+  }
+  return out;
+}
+
+export const ARM = { distance: 40 };
+
+/** True once a tracer may be tapped: it has travelled ARM.distance and its tip has left its own half. */
+export function tapArmed(turn) {
+  if (!turn || turn.phase !== 'trace') return false;
+  const tip = tipOf(turn);
+  const leftHome = turn.side === 'player' ? tip.y < H / 2 : tip.y > H / 2;
+  return turn.travelled >= ARM.distance && leftHome;
+}
+
+/** Replaces the gobblers once both teams are planted: guards the straight lanes of both teams, alternating, within the hole budget, then scatters the rest. */
+export function placeGobblers(world, seed, rawSettings = DEFAULT_SETTINGS) {
+  const settings = clampSettings(rawSettings);
+  const rand = rng((seed ^ 0x5bd1e995) >>> 0);
+  const box = ZONES.holes;
+  const r = settings.holeSize * GUARD_SCALE;
+  const lanes = (side) => {
+    const xs = world.bases[side].map((b) => b.x);
+    for (let i = xs.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [xs[i], xs[j]] = [xs[j], xs[i]];
+    }
+    return xs;
+  };
+  const foe = lanes('enemy');
+  const own = lanes('player');
+  const order = [];
+  for (let i = 0; i < Math.max(foe.length, own.length); i++) {
+    if (i < foe.length) order.push(foe[i]);
+    if (i < own.length) order.push(own[i]);
+  }
+  const guards = [];
+  for (const x of order) {
+    if (guards.length >= settings.holeCount) break;
+    if (guards.some((h) => Math.abs(h.x - x) < 4)) continue;
+    for (let tries = 0; tries < 400; tries++) {
+      const gr = tries < 200 ? r : settings.holeSize;
+      const c = { x: clamp(x + (rand() - 0.5) * 6, box.left + gr, box.right - gr), y: box.top + gr + rand() * (box.bottom - box.top - 2 * gr), r: gr };
+      if (guards.every((h) => dist(h, c) >= h.r + gr + HOLE_GAP)) { guards.push(c); break; }
+    }
+  }
+  const free = scatter(rand, settings.holeCount - guards.length, () => settings.holeSize * (0.8 + rand() * 0.4), box, HOLE_GAP, 4000, guards);
+  const holes = [...guards, ...free].map((h) => ({ x: h.x, y: h.y, r: Number(h.r.toFixed(2)) }));
+  const notes = holes.length < settings.holeCount ? [`Only ${holes.length} of ${settings.holeCount} gobblers fit.`] : [];
+  return { world: { ...world, holes }, notes };
+}
+
+/** Adds a finished daily match to the store, keeping only the first scored attempt per date. */
+export function recordDaily(store, date, entry) {
+  const safe = store && typeof store === 'object' ? store : {};
+  if (safe[date]) return safe;
+  return { ...safe, [date]: { result: entry.result, score: entry.score, rounds: entry.rounds, bonks: entry.bonks } };
+}
+
+/** Copyable one-line result for a daily attempt. */
+export const dailyShare = (date, e) =>
+  `Wiggle Bonk Daily ${date}: ${e.result === 'win' ? 'beat the bots' : 'lost to the bots'} ${e.score} in ${e.rounds} round${e.rounds === 1 ? '' : 's'} with ${e.bonks} bonk${e.bonks === 1 ? '' : 's'}.`;
+
+const dailyStore = (store) => (store && typeof store === 'object' ? store : {});
+
+/** Starts a daily run: the first run of a date is scored and saved at once as an attempt in progress, later runs are practice. */
+export function beginDaily(store, date) {
+  const safe = dailyStore(store);
+  if (safe[date]) return { store: safe, scored: false };
+  return { store: { ...safe, [date]: { status: 'playing', result: 'lose', score: '0-0', rounds: 0, bonks: 0 } }, scored: true };
+}
+
+/** Updates the scored attempt of a date with its running score while it is still in progress. */
+export function updateDaily(store, date, progress) {
+  const safe = dailyStore(store);
+  if (safe[date]?.status !== 'playing') return safe;
+  return { ...safe, [date]: { ...safe[date], ...progress, status: 'playing' } };
+}
+
+/** Closes the scored attempt of a date: with a final entry it is done, without one it counts as an abandoned loss at the score so far. */
+export function closeDaily(store, date, final = null) {
+  const safe = dailyStore(store);
+  if (safe[date]?.status !== 'playing') return safe;
+  return { ...safe, [date]: final ? { ...final, status: 'done' } : { ...safe[date], result: 'lose', status: 'abandoned' } };
+}
+
+/** Marks every attempt still in progress as abandoned, for runs cut short by a reload or a closed tab. */
+export function settleDaily(store) {
+  const safe = dailyStore(store);
+  return Object.fromEntries(Object.entries(safe).map(([d, e]) => [d, e?.status === 'playing' ? { ...e, result: 'lose', status: 'abandoned' } : e]));
 }

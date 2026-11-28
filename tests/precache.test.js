@@ -34,3 +34,12 @@ test('service worker precaches the web font stylesheet the page links', () => {
   assert.ok(remote.length > 0);
   for (const u of remote) assert.equal(u.replace(/&amp;/g, '&'), fontCss);
 });
+
+test('precached files never change without a CACHE bump', async () => {
+  const { assetHashes } = await import('./asset-hashes.js');
+  const recorded = JSON.parse(read('tests/asset-hashes.json'));
+  const now = assetHashes();
+  const changed = Object.keys(now.files).filter((f) => recorded.files[f] !== now.files[f]);
+  if (now.cache === recorded.cache) assert.deepEqual(changed, [], `${changed.join(', ')} changed while CACHE is still ${now.cache}: bump CACHE in sw.js, then run node tests/hash-assets.mjs`);
+  else assert.fail(`CACHE is ${now.cache} but tests/asset-hashes.json records ${recorded.cache}: run node tests/hash-assets.mjs`);
+});

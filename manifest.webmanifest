@@ -1,7 +1,8 @@
 {
-  "name": "Tracer",
-  "short_name": "Tracer",
-  "description": "Tilt a wiggly line. Tap to bonk.",
+  "name": "Wiggle Bonk",
+  "short_name": "Wiggle Bonk",
+  "description": "Tilt a wiggly line past toothy gobblers. Tap to bonk googly blips. Best of five!",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

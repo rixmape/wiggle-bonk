@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PALETTE } from '../src/render.js';
+import { TERRAIN } from '../src/terrain.js';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
@@ -33,6 +34,8 @@ const pairs = [
   ['sun', 'ink', BODY, 'value chips'],
   ['paper', 'grape', BODY, 'menu tagline and keyboard hint'],
   ['sun', 'grape', LARGE, 'screen titles and tutorial counter, bold 20px and up'],
+  ['ink', 'sky', BODY, 'Daily Board button'],
+  ['grape-deep', 'paper', BODY, 'round and match kicker'],
 ];
 
 test('every text and background pair meets WCAG AA', () => {
@@ -45,4 +48,13 @@ test('every text and background pair meets WCAG AA', () => {
 test('canvas palette matches the CSS tokens', () => {
   const map = { ink: 'ink', paper: 'paper', grape: 'grape', mint: 'mint', melon: 'melon', sun: 'sun', lilac: 'lilac', mintSoft: 'mint-soft', melonSoft: 'melon-soft' };
   for (const [js, cssName] of Object.entries(map)) assert.equal(PALETTE[js].toLowerCase(), token(cssName).toLowerCase(), js);
+});
+
+test('blip and gobbler outlines stand out on every terrain colour', () => {
+  for (const [name, hex] of Object.entries(TERRAIN)) {
+    const r = ratio(token('ink'), hex);
+    assert.ok(r >= 4.5, `ink outline on ${name} is ${r.toFixed(2)}:1`);
+  }
+  for (const bg of [TERRAIN.bog, TERRAIN.bogDeep]) assert.ok(ratio(token('ink'), bg) >= 7, 'gobbler mouths pop on the bog');
+  for (const bg of [TERRAIN.meadowFoe, TERRAIN.meadowYou, TERRAIN.bog, TERRAIN.shore]) assert.ok(ratio(token('ink'), bg) >= 10, 'tracer ink casing reads on every band');
 });

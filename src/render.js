@@ -1,5 +1,6 @@
-/** Canvas renderer for Tracer: paper field, blips, gobblers, tracer, particles and labels. */
-import { W, H, ZONES, tipOf } from './logic.js';
+/** Canvas renderer for Wiggle Bonk: layered terrain, blips, gobblers, tracer, ghost replay, particles and labels. */
+import { W, H, ZONES, tipOf, pathUntil, pathLength, rng, TRACER } from './logic.js';
+import { TERRAIN, BANDS, terrainProps, bankWave, rippleAt, cloudX } from './terrain.js';
 
 export const PALETTE = {
   ink: '#22114d',
@@ -14,17 +15,56 @@ export const PALETTE = {
   dust: '#b8adc9',
 };
 const TEAM = { player: PALETTE.mint, enemy: PALETTE.melon };
+export const TEAM_SHAPE = Object.freeze({ player: 'round', enemy: 'square' });
 const FONT = '"Baloo 2", "Nunito", ui-rounded, system-ui, sans-serif';
 const TAU = Math.PI * 2;
+const PROPS = terrainProps();
+const EXT = 400;
+const RAIL = 5;
+const OVERSCAN = 14;
+const HUD_TOP = 72;
+const PROMPT_BOTTOM = H - 92;
+
+/** World-space centre of the TAP! sticker: away from the tip's approach, clear of gobblers and inside the field. */
+export function tapLabelSpot(b, tip, holes, size) {
+  const toTip = { x: tip.x - b.x, y: tip.y - b.y };
+  const len = Math.hypot(toTip.x, toTip.y) || 1;
+  let best = null;
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU;
+    const u = { x: Math.cos(a), y: Math.sin(a) };
+    const reach = b.r + 10 + Math.abs(u.x) * size.w / 2 + Math.abs(u.y) * size.h / 2;
+    const c = { x: b.x + u.x * reach, y: b.y + u.y * reach };
+    const box = { left: c.x - size.w / 2, right: c.x + size.w / 2, top: c.y - size.h / 2, bottom: c.y + size.h / 2 };
+    let score = ((u.x * toTip.x + u.y * toTip.y) / len) * 10;
+    if (box.left < 2 || box.right > W - 2 || box.top < HUD_TOP || box.bottom > PROMPT_BOTTOM) score += 1000;
+    for (const h of holes) {
+      const nx = Math.max(box.left, Math.min(h.x, box.right));
+      const ny = Math.max(box.top, Math.min(h.y, box.bottom));
+      if (Math.hypot(nx - h.x, ny - h.y) < h.r + 6) score += 100;
+    }
+    if (!best || score < best.score) best = { score, ...c, w: size.w, h: size.h };
+  }
+  return best;
+}
+
+/** Deterministic light screen shake offset in CSS pixels for a shake level in [0, 1]. */
+export const shakeOffset = (shake, t) => (shake > 0 ? { x: Math.sin(t * 71) * shake * 5, y: Math.cos(t * 59) * shake * 4 } : { x: 0, y: 0 });
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
-  const view = { scale: 1, ox: 0, oy: 0, dpr: 1, cw: 1, ch: 1 };
+  const view = { scale: 1, ox: 0, oy: 0, dpr: 1, cw: 1, ch: 1, left: 0, top: 0 };
+  const stats = { overscan: 0, faceOnTop: false, labelBoxes: [], holes: 0, labels: 0, ghost: false, rings: 0, shake: { x: 0, y: 0 }, bases: { player: 0, enemy: 0 }, puddles: [] };
+  let terrain = null;
 
   function resize() {
+    const host = canvas.parentElement ?? document.body;
+    const box = host.getBoundingClientRect();
     view.dpr = Math.min(3, window.devicePixelRatio || 1);
-    view.cw = window.innerWidth;
-    view.ch = window.innerHeight;
+    view.cw = Math.max(1, host.clientWidth);
+    view.ch = Math.max(1, host.clientHeight);
+    view.left = box.left + host.clientLeft;
+    view.top = box.top + host.clientTop;
     canvas.width = Math.round(view.cw * view.dpr);
     canvas.height = Math.round(view.ch * view.dpr);
     canvas.style.width = `${view.cw}px`;
@@ -32,57 +72,233 @@ export function createRenderer(canvas) {
     view.scale = Math.min(view.cw / W, view.ch / H);
     view.ox = (view.cw - W * view.scale) / 2;
     view.oy = (view.ch - H * view.scale) / 2;
+    terrain = null;
   }
 
   function toWorld(clientX, clientY, flip) {
-    const x = (clientX - view.ox) / view.scale;
-    const y = (clientY - view.oy) / view.scale;
+    const x = (clientX - view.left - view.ox) / view.scale;
+    const y = (clientY - view.top - view.oy) / view.scale;
     return flip ? { x: W - x, y: H - y } : { x, y };
   }
 
   function toScreen(p, flip) {
     const q = flip ? { x: W - p.x, y: H - p.y } : p;
-    return { x: view.ox + q.x * view.scale, y: view.oy + q.y * view.scale };
+    return { x: view.left + view.ox + q.x * view.scale, y: view.top + view.oy + q.y * view.scale };
   }
 
-  function circle(x, y, r) {
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(0.1, r), 0, TAU);
+  function circle(x, y, r, c = ctx) {
+    c.beginPath();
+    c.arc(x, y, Math.max(0.1, r), 0, TAU);
   }
 
-  function band(top, bottom, fill, waveTop, waveBottom, t) {
-    ctx.beginPath();
-    const left = -400;
-    const right = W + 400;
-    ctx.moveTo(left, top);
-    for (let x = left; x <= right; x += 6) ctx.lineTo(x, top + (waveTop ? Math.sin(x / 22 + t * 0.8) * 4 : 0));
-    for (let x = right; x >= left; x -= 6) ctx.lineTo(x, bottom + (waveBottom ? Math.sin(x / 22 - t * 0.8) * 4 : 0));
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(34,17,77,0.14)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  function bandPath(c, band, phase) {
+    c.beginPath();
+    c.moveTo(-EXT, band.top + bankWave(-EXT, phase));
+    for (let x = -EXT; x <= W + EXT; x += 3) c.lineTo(x, band.top + bankWave(x, phase));
+    for (let x = W + EXT; x >= -EXT; x -= 3) c.lineTo(x, band.bottom + bankWave(x, phase + 1.7));
+    c.closePath();
   }
 
-  function field(t) {
-    ctx.fillStyle = PALETTE.paper;
-    ctx.fillRect(-400, -400, W + 800, H + 800);
-    ctx.fillStyle = 'rgba(34,17,77,0.07)';
-    for (let y = 10; y < H; y += 22) for (let x = 10; x < W; x += 22) { circle(x, y, 1.4); ctx.fill(); }
-    band(ZONES.enemy.top - 14, ZONES.enemy.bottom + 12, PALETTE.melonSoft, false, true, t);
-    band(ZONES.holes.top - 6, ZONES.holes.bottom + 6, PALETTE.lilac, true, true, t);
-    band(ZONES.player.top - 12, ZONES.player.bottom + 14, PALETTE.mintSoft, true, false, t);
+  function paintBand(c, band, fill, deep, bank, phase, texture) {
+    c.save();
+    c.translate(0, 8);
+    bandPath(c, band, phase);
+    c.fillStyle = 'rgba(34,17,77,0.10)';
+    c.fill();
+    c.restore();
+    c.save();
+    c.translate(0, 5);
+    bandPath(c, band, phase);
+    c.fillStyle = bank;
+    c.fill();
+    c.restore();
+    bandPath(c, band, phase);
+    const g = c.createLinearGradient(0, band.top, 0, band.bottom);
+    g.addColorStop(0, fill);
+    g.addColorStop(0.5, texture === 'bog' ? deep : fill);
+    g.addColorStop(1, texture === 'bog' ? fill : deep);
+    c.fillStyle = g;
+    c.fill();
+    c.save();
+    c.clip();
+    c.globalAlpha = 0.5;
+    c.strokeStyle = deep;
+    c.fillStyle = deep;
+    c.lineWidth = 1.5;
+    if (texture === 'bog') {
+      for (let y = band.top + 14; y < band.bottom; y += 16) {
+        c.beginPath();
+        for (let x = -EXT; x <= W + EXT; x += 4) c.lineTo(x, y + Math.sin(x / 14 + y) * 2.2);
+        c.stroke();
+      }
+    } else {
+      for (let y = band.top + 6; y < band.bottom; y += 13) for (let x = ((y / 13) % 2) * 8 - EXT; x < W + EXT; x += 16) { circle(x, y, 1.1, c); c.fill(); }
+    }
+    if (texture === 'bog') {
+      c.globalAlpha = 1;
+      const shade = (y0, y1) => {
+        const g2 = c.createLinearGradient(0, y0, 0, y1);
+        g2.addColorStop(0, 'rgba(34,17,77,0.16)');
+        g2.addColorStop(1, 'rgba(34,17,77,0)');
+        c.fillStyle = g2;
+        c.fillRect(-EXT, Math.min(y0, y1), W + 2 * EXT, Math.abs(y1 - y0));
+      };
+      shade(band.top - 4, band.top + 18);
+      shade(band.bottom + 4, band.bottom - 12);
+    }
+    c.restore();
+    c.save();
+    c.translate(0, 1.5);
+    c.beginPath();
+    for (let x = -EXT; x <= W + EXT; x += 3) c.lineTo(x, band.top + bankWave(x, phase));
+    c.strokeStyle = 'rgba(255,255,255,0.75)';
+    c.lineWidth = 2.5;
+    c.stroke();
+    c.restore();
+    bandPath(c, band, phase);
+    c.strokeStyle = 'rgba(34,17,77,0.22)';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+
+  function paintTuft(c, p) {
+    c.save();
+    c.translate(p.x, p.y);
+    c.rotate(p.lean);
+    c.scale(p.s, p.s);
+    c.strokeStyle = p.side === 'enemy' ? TERRAIN.meadowFoeBank : TERRAIN.meadowYouBank;
+    c.globalAlpha = 0.55;
+    c.lineWidth = 2;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-4, 0); c.quadraticCurveTo(-5, -5, -7, -8);
+    c.moveTo(0, 0); c.lineTo(0, -9);
+    c.moveTo(4, 0); c.quadraticCurveTo(5, -5, 7, -8);
+    c.stroke();
+    c.restore();
+  }
+
+  function paintFlower(c, p) {
+    c.save();
+    c.translate(p.x, p.y);
+    c.rotate(p.rot);
+    c.scale(p.s, p.s);
+    c.globalAlpha = 0.6;
+    c.fillStyle = PALETTE.paper;
+    for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU; circle(Math.cos(a) * 3.4, Math.sin(a) * 3.4, 2.6, c); c.fill(); }
+    circle(0, 0, 2, c);
+    c.fillStyle = p.side === 'enemy' ? TERRAIN.meadowFoeBank : TERRAIN.meadowYouBank;
+    c.fill();
+    c.restore();
+  }
+
+  function paintPad(c, p) {
+    c.save();
+    c.translate(p.x, p.y);
+    c.scale(1, 0.62);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.arc(0, 0, p.r, p.notch + 0.28, p.notch + TAU - 0.28);
+    c.closePath();
+    c.fillStyle = TERRAIN.bogDeep;
+    c.fill();
+    c.strokeStyle = TERRAIN.bogBank;
+    c.globalAlpha = 0.55;
+    c.lineWidth = 1.4;
+    c.stroke();
+    c.beginPath();
+    for (let k = 1; k < 5; k++) { const a = p.notch + (k / 5) * TAU; c.moveTo(0, 0); c.lineTo(Math.cos(a) * p.r * 0.75, Math.sin(a) * p.r * 0.75); }
+    c.globalAlpha = 0.35;
+    c.stroke();
+    c.restore();
+  }
+
+  function paintTerrain(c) {
+    const shore = c.createLinearGradient(0, 0, 0, H);
+    shore.addColorStop(0, TERRAIN.shore);
+    shore.addColorStop(0.5, PALETTE.paper);
+    shore.addColorStop(1, TERRAIN.shore);
+    c.fillStyle = shore;
+    c.fillRect(-400, -400, W + 800, H + 800);
+    c.fillStyle = TERRAIN.shoreDeep;
+    c.globalAlpha = 0.55;
+    const grain = rng(4242);
+    for (let i = 0; i < 420; i++) { circle(grain() * W, grain() * H, 0.6 + grain() * 0.7, c); c.fill(); }
+    c.globalAlpha = 1;
+    for (const p of PROPS.pebbles) {
+      circle(p.x, p.y + 1.5, p.r, c);
+      c.fillStyle = 'rgba(34,17,77,0.12)';
+      c.fill();
+      circle(p.x, p.y, p.r, c);
+      c.fillStyle = TERRAIN.shoreDeep;
+      c.fill();
+    }
+    paintBand(c, BANDS.enemy, TERRAIN.meadowFoe, TERRAIN.meadowFoeDeep, TERRAIN.meadowFoeBank, 0.4, 'meadow');
+    paintBand(c, BANDS.player, TERRAIN.meadowYou, TERRAIN.meadowYouDeep, TERRAIN.meadowYouBank, 2.2, 'meadow');
+    paintBand(c, BANDS.holes, TERRAIN.bog, TERRAIN.bogDeep, TERRAIN.bogBank, 1.1, 'bog');
+    for (const p of PROPS.tufts) paintTuft(c, p);
+    for (const p of PROPS.flowers) paintFlower(c, p);
+    for (const p of PROPS.pads) paintPad(c, p);
+    c.fillStyle = 'rgba(34,17,77,0.16)';
+    c.fillRect(-EXT, -EXT, EXT, H + 2 * EXT);
+    c.fillRect(W, -EXT, EXT, H + 2 * EXT);
+    for (const x0 of [-RAIL, W]) {
+      c.fillStyle = PALETTE.ink;
+      c.fillRect(x0, -EXT, RAIL, H + 2 * EXT);
+      c.fillStyle = PALETTE.sun;
+      c.beginPath();
+      for (let y = -EXT; y < H + EXT; y += 18) c.rect(x0 + 1, y, RAIL - 2, 9);
+      c.fill();
+    }
+  }
+
+  function terrainLayer() {
+    if (terrain) return terrain;
+    const { scale, dpr, ox, oy } = view;
+    const mx = (ox + OVERSCAN) / scale;
+    const my = (oy + OVERSCAN) / scale;
+    stats.overscan = OVERSCAN;
+    const px = scale * dpr;
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.ceil((W + 2 * mx) * px));
+    layer.height = Math.max(1, Math.ceil((H + 2 * my) * px));
+    const c = layer.getContext('2d');
+    c.setTransform(px, 0, 0, px, mx * px, my * px);
+    paintTerrain(c);
+    terrain = { layer, mx, my };
+    return terrain;
+  }
+
+  function field(ambient) {
+    const { layer, mx, my } = terrainLayer();
+    ctx.drawImage(layer, -mx, -my, W + 2 * mx, H + 2 * my);
     ctx.save();
-    for (const x0 of [-400, W]) {
-      ctx.fillStyle = PALETTE.ink;
-      ctx.fillRect(x0, -400, 400, H + 800);
-      ctx.fillStyle = PALETTE.sun;
+    ctx.beginPath();
+    ctx.rect(0, BANDS.holes.top, W, BANDS.holes.bottom - BANDS.holes.top);
+    ctx.clip();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.5;
+    for (const rp of PROPS.ripples) {
+      const { r, alpha } = rippleAt(rp, ambient);
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
-      for (let y = -400; y < H + 400; y += 28) { ctx.rect(x0, y, 400, 12); }
-      ctx.globalAlpha = 0.5;
+      ctx.ellipse(rp.x, rp.y, r, r * 0.45, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(34,17,77,0.035)';
+    for (const cl of PROPS.clouds) {
+      const x = cloudX(cl, ambient);
+      ctx.beginPath();
+      for (const [dx, dy, rx, ry] of [[0, 0, 0.3, 0.5], [-0.26, 0.12, 0.24, 0.38], [0.27, 0.1, 0.26, 0.4], [-0.08, -0.22, 0.2, 0.36], [0.14, -0.16, 0.18, 0.34]]) {
+        ctx.moveTo(x + dx * cl.w + rx * cl.w, cl.y + dy * cl.h);
+        ctx.ellipse(x + dx * cl.w, cl.y + dy * cl.h, rx * cl.w, ry * cl.h, 0, 0, TAU);
+      }
       ctx.fill();
-      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
@@ -92,8 +308,11 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.translate(h.x, h.y);
     if (flip) ctx.rotate(Math.PI);
+    circle(0, 4, r + 7);
+    ctx.fillStyle = 'rgba(34,17,77,0.14)';
+    ctx.fill();
     circle(0, 3, r + 3);
-    ctx.fillStyle = 'rgba(34,17,77,0.18)';
+    ctx.fillStyle = 'rgba(34,17,77,0.22)';
     ctx.fill();
     circle(0, 0, r + 3);
     ctx.fillStyle = PALETTE.grape;
@@ -128,34 +347,66 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function blip(b, i, side, t, opts) {
-    const { look, glow, selectable, cursor, lifted, invalid, flip } = opts;
+  function body(side, r) {
+    ctx.beginPath();
+    if (TEAM_SHAPE[side] === 'square') ctx.roundRect(-r * 0.92, -r * 0.92, r * 1.84, r * 1.84, r * 0.42);
+    else ctx.arc(0, 0, r, 0, TAU);
+  }
+
+  function puddle(b, side, flip) {
+    stats.puddles.push(TEAM_SHAPE[side]);
     ctx.save();
-    if (!b.alive) {
-      ctx.translate(b.x, b.y);
-      if (flip) ctx.rotate(Math.PI);
-      ctx.translate(0, b.r * 0.35);
+    ctx.translate(b.x, b.y);
+    if (flip) ctx.rotate(Math.PI);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2.5;
+    if (side === 'enemy') {
       ctx.beginPath();
-      ctx.ellipse(0, 0, b.r * 1.05, b.r * 0.42, 0, 0, TAU);
+      ctx.moveTo(0, -b.r * 0.5); ctx.lineTo(b.r * 0.45, -b.r * 0.95);
+      ctx.stroke();
+      circle(b.r * 0.45, -b.r * 0.98, Math.max(2, b.r * 0.12));
       ctx.fillStyle = PALETTE.dust;
       ctx.fill();
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.lineWidth = 2.2;
-      for (const sx of [-1, 1]) {
-        const ex = sx * b.r * 0.35;
-        ctx.beginPath();
-        ctx.moveTo(ex - 3.5, -3.5); ctx.lineTo(ex + 3.5, 3.5);
-        ctx.moveTo(ex + 3.5, -3.5); ctx.lineTo(ex - 3.5, 3.5);
-        ctx.stroke();
-      }
-      ctx.restore();
-      return;
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(-b.r * 0.25, -b.r * 0.62, b.r * 0.3, b.r * 0.13, -0.5, 0, TAU);
+      ctx.fillStyle = PALETTE.dust;
+      ctx.fill();
+      ctx.stroke();
     }
-    const bob = Math.sin(t * 3 + i * 1.3) * 1.6 - (selectable ? Math.abs(Math.sin(t * 6 + i)) * 5 : 0) - (lifted ? 8 : 0);
+    ctx.save();
+    ctx.translate(0, b.r * 0.2);
+    ctx.scale(1.08, 0.62);
+    body(side, b.r);
+    ctx.restore();
+    ctx.fillStyle = PALETTE.dust;
+    ctx.fill();
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = TEAM[side];
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.lineWidth = 2.2;
+    for (const sx of [-1, 1]) {
+      const ex = sx * b.r * 0.36;
+      const ey = b.r * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(ex - 3.5, ey - 3.5); ctx.lineTo(ex + 3.5, ey + 3.5);
+      ctx.moveTo(ex + 3.5, ey - 3.5); ctx.lineTo(ex - 3.5, ey + 3.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function blip(b, i, side, t, ta, opts) {
+    const { look, glow, guide, selectable, cursor, lifted, invalid, flip } = opts;
+    if (!b.alive) { puddle(b, side, flip); return; }
+    ctx.save();
+    const bob = Math.sin(ta * 3 + i * 1.3) * 1.6 - (selectable ? Math.abs(Math.sin(ta * 6 + i)) * 5 : 0) - (lifted ? 8 : 0);
     const pulse = glow ? 1.1 + Math.sin(t * 22) * 0.04 : 1;
-    const squash = 1 + Math.sin(t * 3 + i * 1.3) * 0.035;
+    const squash = 1 + Math.sin(ta * 3 + i * 1.3) * 0.035;
     ctx.translate(b.x, b.y);
     if (flip) ctx.rotate(Math.PI);
     ctx.translate(0, bob);
@@ -166,18 +417,21 @@ export function createRenderer(canvas) {
       circle(0, 0, b.r * 2.3);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.save();
-      ctx.rotate(t * 3);
-      ctx.setLineDash([7, 6]);
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 3;
-      circle(0, 0, b.r * 1.45 + Math.sin(t * 16) * 2);
-      ctx.stroke();
-      ctx.restore();
+      if (guide) {
+        stats.rings += 1;
+        ctx.save();
+        ctx.rotate(t * 3);
+        ctx.setLineDash([7, 6]);
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = 3;
+        circle(0, 0, b.r * 1.45 + Math.sin(t * 16) * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     if (selectable || cursor) {
       ctx.save();
-      ctx.rotate(-t * 1.5);
+      ctx.rotate(-ta * 1.5);
       ctx.setLineDash(cursor ? [] : [6, 6]);
       ctx.strokeStyle = cursor ? PALETTE.ink : PALETTE.grape;
       ctx.lineWidth = cursor ? 4 : 3;
@@ -187,12 +441,12 @@ export function createRenderer(canvas) {
     }
     ctx.beginPath();
     ctx.ellipse(0, b.r * 0.95 - bob, b.r * 0.85, b.r * 0.22, 0, 0, TAU);
-    ctx.fillStyle = 'rgba(34,17,77,0.16)';
+    ctx.fillStyle = 'rgba(34,17,77,0.18)';
     ctx.fill();
     ctx.scale(pulse * squash, pulse / squash);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2.5;
     if (side === 'player') {
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 2.5;
       ctx.fillStyle = '#7be27b';
       for (const sx of [-1, 1]) {
         ctx.beginPath();
@@ -203,10 +457,8 @@ export function createRenderer(canvas) {
         ctx.stroke();
       }
     } else {
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(0, -b.r);
+      ctx.moveTo(0, -b.r * 0.92);
       ctx.lineTo(b.r * 0.2, -b.r * 1.45);
       ctx.stroke();
       circle(b.r * 0.2, -b.r * 1.5, Math.max(2.5, b.r * 0.16));
@@ -214,12 +466,19 @@ export function createRenderer(canvas) {
       ctx.fill();
       ctx.stroke();
     }
-    circle(0, 0, b.r);
+    body(side, b.r);
     ctx.fillStyle = TEAM[side];
     ctx.fill();
     ctx.lineWidth = invalid ? 4 : 3;
     ctx.strokeStyle = invalid ? '#e0103a' : PALETTE.ink;
     ctx.stroke();
+    if (side === 'enemy') {
+      ctx.fillStyle = 'rgba(34,17,77,0.22)';
+      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.roundRect(sx * b.r * 0.62 - b.r * 0.09, b.r * 0.22, b.r * 0.18, b.r * 0.42, b.r * 0.09); ctx.fill(); }
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      for (const [dx, dy] of [[-0.55, 0.42], [0.55, 0.42], [0, 0.72]]) { circle(dx * b.r, dy * b.r, b.r * 0.08); ctx.fill(); }
+    }
     ctx.beginPath();
     ctx.ellipse(-b.r * 0.42, -b.r * 0.45, b.r * 0.26, b.r * 0.14, -0.6, 0, TAU);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
@@ -250,6 +509,41 @@ export function createRenderer(canvas) {
       ctx.fill();
     } else {
       ctx.arc(0, b.r * 0.3, b.r * 0.2, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function ghost(g, t) {
+    const length = pathLength(g.points);
+    if (length < 1) return;
+    stats.ghost = true;
+    const until = g.until ?? ((t * TRACER.speed) % (length + 90));
+    const stroke = (points, alpha, width, color, dash) => {
+      ctx.globalAlpha = alpha;
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    stroke(g.points, 0.18, 6, PALETTE.ink, [2, 9]);
+    const part = pathUntil(g.points, Math.min(until, length));
+    stroke(part, 0.32, 7, PALETTE.ink, []);
+    stroke(part, 0.45, 3.5, TEAM[g.side], []);
+    ctx.setLineDash([]);
+    if (until <= length) {
+      const tip = part[part.length - 1];
+      ctx.globalAlpha = 0.5;
+      circle(tip.x, tip.y, 6);
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = PALETTE.ink;
       ctx.stroke();
     }
     ctx.restore();
@@ -354,7 +648,8 @@ export function createRenderer(canvas) {
   }
 
   function label(text, p, flip, color = PALETTE.sun, size = 22) {
-    const s = toScreen(p, flip);
+    const c = toScreen(p, flip);
+    const s = { x: c.x - view.left + stats.shake.x, y: c.y - view.top + stats.shake.y };
     ctx.save();
     ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     ctx.font = `800 ${size}px ${FONT}`;
@@ -380,47 +675,66 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  /** Draws one frame of the given scene. */
+  /** Draws one frame of the given scene and records what it drew in stats. */
   function draw(scene) {
-    const { world, turn, flip, t, shake = 0 } = scene;
+    const { world, turn, flip, t, shake = 0, calm = false } = scene;
+    const ta = calm ? 0 : t;
     const { dpr, scale, ox, oy } = view;
+    stats.holes = 0;
+    stats.labels = 0;
+    stats.ghost = false;
+    stats.rings = 0;
+    stats.bases = { player: 0, enemy: 0 };
+    stats.puddles = [];
+    stats.labelBoxes = [];
+    stats.faceOnTop = false;
+    stats.shake = shakeOffset(calm ? 0 : shake, t);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = PALETTE.paper;
     ctx.fillRect(0, 0, view.cw, view.ch);
-    const jx = shake ? (Math.random() - 0.5) * shake * 10 : 0;
-    const jy = shake ? (Math.random() - 0.5) * shake * 10 : 0;
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (ox + jx), dpr * (oy + jy));
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (ox + stats.shake.x), dpr * (oy + stats.shake.y));
     if (flip) { ctx.translate(W, H); ctx.rotate(Math.PI); }
-    field(t);
+    field(ta);
     if (!world) return;
-    if (scene.place) zoneGuide(scene.place.side, t);
-    world.holes.forEach((h, i) => gobbler(h, i, t, flip));
+    if (scene.place) zoneGuide(scene.place.side, ta);
+    else world.holes.forEach((h, i) => { gobbler(h, i, ta, flip); stats.holes += 1; });
+    if (scene.ghost) ghost(scene.ghost, t);
     const tip = turn && turn.phase === 'trace' ? tipOf(turn) : null;
     const labels = [];
+    const top = [];
     for (const side of ['enemy', 'player']) {
       const placing = scene.place && scene.place.side === side;
+      if (scene.hideSide === side) continue;
       const bases = placing ? scene.place.bases : world.bases[side];
-      const hidden = scene.hideSide === side;
-      if (hidden) continue;
+      stats.bases[side] = bases.length;
       bases.forEach((b, i) => {
-        const glow = tip && turn.side !== side && turn.touching === i;
-        if (glow && scene.tapLabel) labels.push({ text: 'TAP!', p: { x: b.x, y: b.y + (side === 'enemy' ? b.r + 26 : -b.r - 26) } });
+        const glow = Boolean(tip && turn.side !== side && turn.touching === i);
+        if (glow && scene.tapLabel && scene.tapGuide) {
+          const spot = tapLabelSpot(b, tip, world.holes, { w: 76 / scale, h: 36 / scale });
+          labels.push({ text: 'TAP!', p: spot });
+          stats.labelBoxes.push({ x: spot.x, y: spot.y, w: spot.w, h: spot.h });
+        }
         const dragging = placing && scene.place.drag && scene.place.drag.index === i;
-        blip(dragging ? { ...b, x: scene.place.drag.x, y: scene.place.drag.y } : b, i, side, t, {
+        const opts = {
           look: tip ?? scene.look ?? null,
           glow,
+          guide: scene.tapGuide,
           selectable: scene.select && scene.select.side === side && b.alive,
           cursor: scene.select && scene.select.side === side && scene.select.showCursor && scene.select.cursor === i && b.alive,
           lifted: dragging,
           invalid: dragging && scene.place.drag.invalid,
           flip,
-        });
+        };
+        const drawn = dragging ? { ...b, x: scene.place.drag.x, y: scene.place.drag.y } : b;
+        if (glow) top.push([drawn, i, side, opts]);
+        else blip(drawn, i, side, t, ta, opts);
       });
     }
     if (turn) tracer(turn, t);
+    for (const [b, i, side, opts] of top) { blip(b, i, side, t, ta, opts); stats.faceOnTop = true; }
     particles(scene.particles ?? []);
-    for (const l of labels) label(l.text, l.p, flip);
+    for (const l of labels) { label(l.text, l.p, flip); stats.labels += 1; }
   }
 
-  return { resize, toWorld, toScreen, draw, view };
+  return { resize, toWorld, toScreen, draw, view, stats };
 }

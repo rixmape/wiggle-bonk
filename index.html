@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#6c3cf0">
-<title>Tracer</title>
+<meta name="description" content="Wiggle Bonk: tilt a wiggly line past toothy gobblers and tap to bonk googly blips. Best of five.">
+<title>Wiggle Bonk</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,15 +18,17 @@
   <defs>
     <symbol id="blip-mint" viewBox="-30 -46 60 76">
       <path d="M0-23 Q-14-40-16-27 Q-7-25 0-23Z M0-23 Q14-40 16-27 Q7-25 0-23Z" fill="#7be27b" stroke="#22114d" stroke-width="2.5" stroke-linejoin="round"/>
-      <circle r="24" fill="#1fd6a8" stroke="#22114d" stroke-width="3"/>
+      <circle class="body-round" r="24" fill="#1fd6a8" stroke="#22114d" stroke-width="3"/>
+      <circle cx="-13" cy="10" r="2" fill="#fff" opacity=".6"/><circle cx="13" cy="10" r="2" fill="#fff" opacity=".6"/><circle cx="0" cy="17" r="2" fill="#fff" opacity=".6"/>
       <ellipse cx="-10" cy="-11" rx="6" ry="3.4" transform="rotate(-34 -10 -11)" fill="#fff" opacity=".55"/>
       <circle cx="-8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="-8" cy="0" r="3.3" fill="#22114d"/>
       <circle cx="8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="8" cy="0" r="3.3" fill="#22114d"/>
       <path d="M-4 7 Q0 11 4 7" fill="none" stroke="#22114d" stroke-width="2.4" stroke-linecap="round"/>
     </symbol>
     <symbol id="blip-melon" viewBox="-30 -46 60 76">
-      <path d="M0-24 L5-35" stroke="#22114d" stroke-width="2.5"/><circle cx="5" cy="-36" r="4" fill="#ffd23f" stroke="#22114d" stroke-width="2.5"/>
-      <circle r="24" fill="#ff5d7d" stroke="#22114d" stroke-width="3"/>
+      <path d="M0-22 L5-35" stroke="#22114d" stroke-width="2.5"/><circle cx="5" cy="-36" r="4" fill="#ffd23f" stroke="#22114d" stroke-width="2.5"/>
+      <rect class="body-square" x="-22" y="-22" width="44" height="44" rx="10" fill="#ff5d7d" stroke="#22114d" stroke-width="3"/>
+      <rect x="-17" y="5" width="4.4" height="10" rx="2.2" fill="#22114d" opacity=".22"/><rect x="12.6" y="5" width="4.4" height="10" rx="2.2" fill="#22114d" opacity=".22"/>
       <ellipse cx="-10" cy="-11" rx="6" ry="3.4" transform="rotate(-34 -10 -11)" fill="#fff" opacity=".55"/>
       <circle cx="-8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="-8" cy="-4" r="3.3" fill="#22114d"/>
       <circle cx="8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="8" cy="-4" r="3.3" fill="#22114d"/>
@@ -42,13 +45,16 @@
   </defs>
 </svg>
 
-<canvas id="game" aria-label="Tracer playfield"></canvas>
+<div class="app" id="app">
+<canvas id="game" aria-label="Wiggle Bonk playfield"></canvas>
 
 <header class="hud" id="hud" hidden>
-  <div class="score score-them"><span class="dot dot-melon"></span><span id="score-them-name">Bots</span><b id="score-them">4</b></div>
+  <div class="score score-them"><span class="dot dot-melon"></span><span class="score-name"><span id="score-them-name">Bots</span><span class="pips" id="pips-them"><i></i><i></i><i></i></span></span><b id="score-them">4</b></div>
   <button class="icon-btn" id="pause-btn" aria-label="Pause">II</button>
-  <div class="score score-you"><b id="score-you">4</b><span id="score-you-name">You</span><span class="dot dot-mint"></span></div>
+  <div class="score score-you"><b id="score-you">4</b><span class="score-name"><span id="score-you-name">You</span><span class="pips" id="pips-you"><i></i><i></i><i></i></span></span><span class="dot dot-mint"></span></div>
 </header>
+
+<div class="placehint" id="placehint" hidden><p id="place-text">Tap your meadow to plant blips</p></div>
 
 <footer class="prompt" id="prompt" hidden>
   <div class="tiltmeter" id="tiltmeter" hidden><span id="tiltknob"></span></div>
@@ -58,7 +64,7 @@
     <button class="pad" id="pad-right" aria-label="Hold to steer right" hidden>▶</button>
   </div>
   <div class="placebar" id="placebar" hidden>
-    <button class="btn btn-small btn-ghost" id="shuffle-btn">Shuffle for me</button>
+    <button class="btn btn-small btn-ghost" id="shuffle-btn">Shuffle</button>
     <button class="btn btn-small btn-ghost" id="clear-btn">Clear</button>
     <button class="btn btn-small btn-go" id="ready-btn" disabled>Ready!</button>
   </div>
@@ -74,10 +80,11 @@
       <svg class="mascot m2"><use href="#gobbler"/></svg>
       <svg class="mascot m3"><use href="#blip-melon"/></svg>
     </div>
-    <h1 class="logo"><span>T</span><span>R</span><span>A</span><span>C</span><span>E</span><span>R</span></h1>
-    <p class="tagline">Tilt a wiggly line. Tap to bonk.</p>
+    <h1 class="logo" aria-label="Wiggle Bonk"><span class="logo-line"><span>W</span><span>I</span><span>G</span><span>G</span><span>L</span><span>E</span></span><span class="logo-line"><span>B</span><span>O</span><span>N</span><span>K</span></span></h1>
+    <p class="tagline">Tilt a wiggly line. Tap to bonk!</p>
     <button class="btn btn-go btn-big" id="play-ai">Play the Bots <small id="diff-chip">Medium</small></button>
     <button class="btn btn-alt btn-big" id="play-pvp">Pass &amp; Play</button>
+    <button class="btn btn-sky btn-big" id="play-daily">Daily Board <small id="daily-chip">Today</small></button>
     <div class="row">
       <button class="btn btn-ghost" id="open-tutorial">How to play</button>
       <button class="btn btn-ghost" id="open-settings">Settings</button>
@@ -98,7 +105,7 @@
         <use class="tap-finger" href="#finger" x="225" y="120" width="40" height="50"/>
       </svg>
       <h2>Plant your blips</h2>
-      <p>Tap inside your green patch to drop a blip. Drag to move one, tap it to pick it up. In a hurry? Hit <b>Shuffle for me</b>.</p>
+      <p>Tap inside your dashed home patch to drop a blip. Drag to move one, tap it to pick it up. In a hurry? Hit <b>Shuffle</b>.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-pick" viewBox="0 0 300 200" aria-hidden="true">
@@ -111,7 +118,7 @@
         <use class="tap-finger" href="#finger" x="148" y="140" width="40" height="50"/>
       </svg>
       <h2>Pick a launcher</h2>
-      <p>On your turn, tap one of your blips. A tracer line shoots out of it toward the other side.</p>
+      <p>On your turn, tap one of your round blips. A tracer line shoots out of it toward the other side. A faint ghost shows your last shot.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-tilt" viewBox="0 0 300 200" aria-hidden="true">
@@ -120,7 +127,6 @@
           <path class="wiggle" d="M150 160 C150 120 175 110 170 80 S140 50 150 34" fill="none" stroke="#1fd6a8" stroke-width="4" stroke-linecap="round"/></g>
         <path d="M86 64 Q56 76 60 108" fill="none" stroke="#6c3cf0" stroke-width="6" stroke-linecap="round"/><path d="M50 98 L60 114 L70 98Z" fill="#6c3cf0"/>
         <path d="M214 64 Q244 76 240 108" fill="none" stroke="#6c3cf0" stroke-width="6" stroke-linecap="round"/><path d="M230 98 L240 114 L250 98Z" fill="#6c3cf0"/>
-        <text x="38" y="140" class="art-label">left</text><text x="218" y="140" class="art-label">right</text>
       </svg>
       <h2>Tilt to steer</h2>
       <p>Lean the phone left or right and the line bends that way. Hold it how you like: we calibrate to your comfy angle. No tilt sensor? Hold the on-screen arrows.</p>
@@ -132,22 +138,22 @@
         <use href="#blip-melon" x="118" y="22" width="64" height="80"/>
         <path d="M150 196 L150 92" stroke="#22114d" stroke-width="10" stroke-linecap="round"/>
         <path d="M150 196 L150 92" stroke="#1fd6a8" stroke-width="5" stroke-linecap="round"/>
-        <g class="tapbadge"><rect x="196" y="120" width="84" height="40" rx="20" fill="#ffd23f" stroke="#22114d" stroke-width="3"/><text x="238" y="148" text-anchor="middle" class="art-label">TAP!</text></g>
+        <g class="tapbadge"><rect x="180" y="118" width="110" height="52" rx="26" fill="#ffd23f" stroke="#22114d" stroke-width="3"/><text x="235" y="155" text-anchor="middle" class="art-label">TAP!</text></g>
       </svg>
       <h2>Tap when it glows</h2>
-      <p>When the tip of your line is touching a red blip, it lights up. Tap right then to bonk it. Tap any other time and your turn is over.</p>
+      <p>When the tip of your line touches an enemy blip (the square ones), it glows. Tap right then to bonk it. Tap any other time and your turn is over.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-avoid" viewBox="0 0 300 200" aria-hidden="true">
+        <defs><clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath></defs>
         <rect x="10" y="10" width="280" height="180" rx="24" fill="#dcd0ff"/>
         <use class="chomp" href="#gobbler" x="110" y="40" width="80" height="80"/>
         <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#22114d" stroke-width="9" stroke-linecap="round"/>
         <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#1fd6a8" stroke-width="4" stroke-linecap="round"/>
-        <rect x="0" y="10" width="14" height="180" fill="#22114d"/><rect x="286" y="10" width="14" height="180" fill="#22114d"/>
-        <text x="26" y="40" class="art-label">edges too!</text>
+        <g clip-path="url(#avoid-clip)"><rect x="10" y="10" width="14" height="180" fill="#22114d"/><rect x="276" y="10" width="14" height="180" fill="#22114d"/></g>
       </svg>
       <h2>Dodge gobblers and edges</h2>
-      <p>The purple gobblers in the middle eat lines. Touch one, or the side of the screen, and your turn ends. First team to lose every blip loses.</p>
+      <p>Toothy gobblers pop up in the bog once everyone has planted. They eat lines, and so do the screen edges. Bonk every enemy blip to win a round. First to 3 rounds wins!</p>
     </article>
   </div>
   <div class="dots" id="dots"></div>
@@ -160,18 +166,21 @@
 <section class="screen screen-settings" id="settings" hidden>
   <h2 class="screen-title">Settings</h2>
   <form class="card settings-card" id="settings-form" autocomplete="off">
-    <label class="field"><span>Gobbler size <output id="out-holeSize"></output></span><input type="range" name="holeSize"></label>
-    <label class="field"><span>Gobbler count <output id="out-holeCount"></output></span><input type="range" name="holeCount"></label>
-    <label class="field"><span>Blip size <output id="out-baseSize"></output></span><input type="range" name="baseSize"></label>
-    <label class="field"><span>Blips per team <output id="out-baseCount"></output></span><input type="range" name="baseCount"></label>
-    <label class="field"><span>Tilt sensitivity <output id="out-tiltSensitivity"></output></span><input type="range" name="tiltSensitivity"></label>
+    <div class="toggles">
+      <label class="toggle toggle-wide"><input type="checkbox" name="tapGuide"><span class="switch"></span><span>Show tap guide</span></label>
+      <label class="toggle"><input type="checkbox" name="sound"><span class="switch"></span><span>Sound</span></label>
+      <label class="toggle"><input type="checkbox" name="vibration"><span class="switch"></span><span>Buzz</span></label>
+    </div>
     <fieldset class="field segmented"><legend>Bot brains</legend>
       <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
       <label><input type="radio" name="difficulty" value="medium"><span>Medium</span></label>
       <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
     </fieldset>
-    <label class="toggle"><input type="checkbox" name="sound"><span class="switch"></span><span>Sound</span></label>
-    <label class="toggle"><input type="checkbox" name="vibration"><span class="switch"></span><span>Vibration</span></label>
+    <label class="field"><span>Gobbler size <output id="out-holeSize"></output></span><input type="range" name="holeSize"></label>
+    <label class="field"><span>Gobbler count <output id="out-holeCount"></output></span><input type="range" name="holeCount"></label>
+    <label class="field"><span>Blip size <output id="out-baseSize"></output></span><input type="range" name="baseSize"></label>
+    <label class="field"><span>Blips per team <output id="out-baseCount"></output></span><input type="range" name="baseCount"></label>
+    <label class="field"><span>Tilt sensitivity <output id="out-tiltSensitivity"></output></span><input type="range" name="tiltSensitivity"></label>
     <p class="fit-note" id="fit-note" hidden></p>
   </form>
   <div class="settings-actions">
@@ -213,15 +222,41 @@
   </div>
 </section>
 
+<section class="screen screen-round" id="round" hidden>
+  <div class="card sheet">
+    <svg class="over-blip" id="round-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
+    <p class="kicker" id="round-kicker">Round 1 of 5</p>
+    <h2 id="round-title">Round to you!</h2>
+    <div class="tally" aria-label="Match score">
+      <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="round-you-name">You</span></span><b id="round-you">1</b></span>
+      <span class="tally-colon">:</span>
+      <span class="tally-side"><b id="round-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="round-them-name">Bots</span></span></span>
+    </div>
+    <p id="round-text">First to 3 rounds wins the match.</p>
+    <button class="btn btn-go btn-big" id="next-round">Next round</button>
+    <button class="btn btn-ghost" id="round-menu">Menu</button>
+  </div>
+</section>
+
 <section class="screen screen-over" id="over" hidden>
+  <div class="rain" id="rain" aria-hidden="true"></div>
   <div class="card sheet">
     <svg class="over-blip" id="over-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
+    <p class="kicker" id="over-kicker">Best of five</p>
     <h2 id="over-title">You win!</h2>
-    <p id="over-text">Every bot blip got bonked.</p>
-    <button class="btn btn-go btn-big" id="again-btn">Play again</button>
+    <div class="tally" aria-label="Final score">
+      <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="over-you-name">You</span></span><b id="over-you">3</b></span>
+      <span class="tally-colon">:</span>
+      <span class="tally-side"><b id="over-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="over-them-name">Bots</span></span></span>
+    </div>
+    <p id="over-text">What a bonkfest!</p>
+    <p class="share-text" id="share-text" hidden></p>
+    <button class="btn btn-go btn-big" id="again-btn">Rematch!</button>
+    <button class="btn btn-sky" id="share-btn" hidden>Copy my result</button>
     <button class="btn btn-ghost" id="menu-btn">Menu</button>
   </div>
 </section>
+</div>
 
 <div class="rotate" id="rotate" hidden><p>Turn your phone upright to play</p></div>
 <script type="module" src="src/main.js"></script>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiggle Bonk has moved</title>
+<noscript><meta http-equiv="refresh" content="0; url=../wiggle-bonk/"></noscript>
+<link rel="canonical" href="../wiggle-bonk/">
+<style>body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #6c3cf0; color: #fff6e3; font: 800 22px/1.4 system-ui, sans-serif; text-align: center; padding: 20px; } a { color: #ffd23f; }</style>
+</head>
+<body>
+<p>Tracer is now Wiggle Bonk!<br><a href="../wiggle-bonk/">Hop over to the new home</a></p>
+<script>
+const retire = Promise.all([
+  'serviceWorker' in navigator ? navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.filter((r) => new URL(r.scope).pathname.endsWith('/tracer/')).map((r) => r.unregister()))) : null,
+  'caches' in self ? caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('tracer-')).map((k) => caches.delete(k)))) : null,
+]).catch(() => {});
+Promise.race([retire, new Promise((r) => setTimeout(r, 1500))]).then(() => location.replace('../wiggle-bonk/'));
+</script>
+</body>
+</html>

@@ -2,12 +2,12 @@
 import { sleep } from './cdp.mjs';
 
 export const state = (c) => c.evaluate('document.body.dataset.state');
-export const snap = (c) => c.evaluate('window.tracer.snapshot()');
-export const toScreen = (c, p) => c.evaluate(`window.tracer.toScreen(${p.x}, ${p.y})`);
+export const snap = (c) => c.evaluate('window.wiggleBonk.snapshot()');
+export const toScreen = (c, p) => c.evaluate(`window.wiggleBonk.toScreen(${p.x}, ${p.y})`);
 
 export async function fresh(c, base, query = '', stored = null) {
   await c.navigate(`${base}${query}`);
-  await c.evaluate(`localStorage.clear(); ${stored ? `localStorage.setItem('tracer.settings.v2', ${JSON.stringify(JSON.stringify(stored))});` : ''} true`);
+  await c.evaluate(`localStorage.clear(); ${stored ? `localStorage.setItem('wiggle-bonk.settings.v1', ${JSON.stringify(JSON.stringify(stored))});` : ''} true`);
   await c.navigate(`${base}${query}`);
   await c.waitFor('document.body.dataset.state !== "boot"');
 }
@@ -67,9 +67,116 @@ export async function steerUntilTouching(c, timeout = 9000) {
       const { tip, heading } = s.turn;
       const target = foes.reduce((a, b) => (Math.hypot(b.x - tip.x, b.y - tip.y) < Math.hypot(a.x - tip.x, a.y - tip.y) ? b : a));
       const diff = Math.atan2(Math.sin(Math.atan2(target.y - tip.y, target.x - tip.x) - heading), Math.cos(Math.atan2(target.y - tip.y, target.x - tip.x) - heading));
-      await hold(diff > 0.04 ? 'ArrowRight' : diff < -0.04 ? 'ArrowLeft' : null);
+      const dir = { x: Math.cos(heading), y: Math.sin(heading) };
+      let dodge = 0;
+      for (const h of s.world.holes) {
+        const along = (h.x - tip.x) * dir.x + (h.y - tip.y) * dir.y;
+        const across = (h.x - tip.x) * dir.y - (h.y - tip.y) * dir.x;
+        if (along > 0 && along < 70 && Math.abs(across) < h.r + 14) dodge = across > 0 ? 1 : -1;
+      }
+      const want = dodge ? (dodge > 0 ? 'ArrowRight' : 'ArrowLeft') : diff > 0.04 ? 'ArrowRight' : diff < -0.04 ? 'ArrowLeft' : null;
+      await hold(want);
       await sleep(15);
     }
     return null;
   } finally { await hold(null); }
 }
+
+export const waitArmed = (c) => c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.armed || s.state !== "aim"; })()', 8000);
+
+export const VIEWPORTS = [{ width: 360, height: 640 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1280, height: 800, mobile: false }];
+
+export async function setViewport(c, { width, height, mobile = true }) {
+  await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile });
+  await sleep(250);
+}
+
+const AUDIT = `(() => {
+  const issues = [];
+  const app = document.getElementById('app').getBoundingClientRect();
+  const name = (el) => el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' "' + (el.textContent || '').trim().slice(0, 24) + '"';
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && !el.closest('[hidden]') && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
+  };
+  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, input[type=range], svg.mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
+    + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter, .btn), .placehint:not([hidden]) p';
+  const scrollBox = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; } return null; };
+  const els = [...document.querySelectorAll(sel)].filter(shown).filter((el) => {
+    const card = el.closest('.tut-card');
+    if (!card) return true;
+    const r = card.getBoundingClientRect();
+    return r.left >= app.left - 2 && r.right <= app.right + 2;
+  }).filter((el) => !el.closest('.dots') || el.classList.contains('dots'));
+  const visibleRect = (el) => {
+    const r = el.getBoundingClientRect();
+    const box = scrollBox(el);
+    if (!box || box.scrollHeight <= box.clientHeight + 1) return r;
+    const b = box.getBoundingClientRect();
+    const sticky = box.querySelector('.settings-actions');
+    const bottom = sticky && !sticky.contains(el) ? sticky.getBoundingClientRect().top : b.bottom;
+    return r.top >= b.top - 1 && r.bottom <= bottom + 1 ? r : null;
+  };
+  const rects = els.map((el) => ({ el, r: visibleRect(el) })).filter((x) => x.r);
+  for (const { el, r } of rects) {
+    if (r.left < app.left - 1 || r.right > app.right + 1 || r.top < app.top - 1 || r.bottom > app.bottom + 1) issues.push('outside app: ' + name(el));
+    if (el.matches('button, .toggle, .field > span, legend, .tut-count') && el.scrollWidth > el.clientWidth + 1) issues.push('clipped text: ' + name(el));
+    if (el.matches('button') && getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollHeight > el.clientHeight + 2) issues.push('clipped text: ' + name(el));
+  }
+  const hit = (a, b, pad = 1) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > pad && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > pad;
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const a = rects[i], b = rects[j];
+    if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    if (hit(a.r, b.r)) issues.push('overlap: ' + name(a.el) + ' x ' + name(b.el));
+  }
+  const s = window.wiggleBonk.snapshot();
+  const playing = ['place', 'select', 'aim', 'ai', 'resolve'].includes(s.state);
+  if (playing && s.world) {
+    const ui = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter, .btn), .placehint:not([hidden]) p')].filter(shown);
+    const groups = [['enemy', s.world.bases.enemy], ['player', s.world.bases.player]];
+    if (s.place) groups.push([s.place.side, s.place.bases]);
+    const zones = { enemy: { top: 100, bottom: 250 }, player: { top: 510, bottom: 660 } };
+    for (const [side, bases] of groups) {
+      const r = s.world.baseR;
+      const extent = [];
+      for (const b of bases) extent.push({ x: b.x, y: b.y });
+      if (s.state === 'place' || bases.length === 0) {
+        const z = zones[side];
+        for (let x = 8 + r; x <= 352 - r; x += 8) { extent.push({ x, y: z.top + r }); extent.push({ x, y: z.bottom - r }); }
+      }
+      for (const p of extent) {
+        const a = window.wiggleBonk.toScreen(p.x, p.y - r * 1.55);
+        const b = window.wiggleBonk.toScreen(p.x, p.y + r * 1.17);
+        const c = window.wiggleBonk.toScreen(p.x - r, p.y);
+        const d = window.wiggleBonk.toScreen(p.x + r, p.y);
+        const box = { left: Math.min(c.x, d.x), right: Math.max(c.x, d.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+        for (const el of ui) if (hit(box, el.getBoundingClientRect())) { issues.push('covers a ' + side + ' blip spot: ' + name(el)); break; }
+      }
+    }
+  }
+  if (s.state === 'aim' && s.turn) {
+    const overlays = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter), #toast.show')].filter(shown);
+    const marks = s.world.holes.map((h) => ({ what: 'gobbler', p: h, r: h.r })).concat([{ what: 'tracer tip', p: s.turn.tip, r: 6 }]);
+    for (const m of marks) {
+      const a = window.wiggleBonk.toScreen(m.p.x - m.r, m.p.y - m.r);
+      const b = window.wiggleBonk.toScreen(m.p.x + m.r, m.p.y + m.r);
+      const box = { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) };
+      for (const el of overlays) if (hit(box, el.getBoundingClientRect())) issues.push('covers a ' + m.what + ': ' + name(el));
+    }
+    for (const lb of window.wiggleBonk.drawn().labelBoxes) {
+      const box = { left: lb.x - lb.w / 2, right: lb.x + lb.w / 2, top: lb.y - lb.h / 2, bottom: lb.y + lb.h / 2 };
+      for (const h of s.world.holes) {
+        const nx = Math.max(box.left, Math.min(h.x, box.right)), ny = Math.max(box.top, Math.min(h.y, box.bottom));
+        if (Math.hypot(nx - h.x, ny - h.y) < h.r) issues.push('TAP! sticker covers a gobbler');
+      }
+      const t = s.turn.tip;
+      if (t.x > box.left - 4 && t.x < box.right + 4 && t.y > box.top - 4 && t.y < box.bottom + 4) issues.push('TAP! sticker covers the tracer tip');
+      if (box.left < 0 || box.right > 360 || box.top < 0 || box.bottom > 760) issues.push('TAP! sticker leaves the field');
+    }
+  }
+  return [...new Set(issues)];
+})()`;
+
+/** Layout problems in the current screen: overlaps, overflow, clipped text, and UI covering blip spots. */
+export const layoutIssues = (c) => c.evaluate(AUDIT);

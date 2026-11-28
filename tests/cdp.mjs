@@ -7,7 +7,7 @@ import { join } from 'node:path';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launchChrome({ width = 390, height = 844 } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), 'tracer-'));
+  const profile = mkdtempSync(join(tmpdir(), 'wiggle-bonk-'));
   const port = 9300 + Math.floor(Math.random() * 500);
   const chrome = spawn('/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, 'about:blank'],

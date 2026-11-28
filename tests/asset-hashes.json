@@ -1,0 +1,15 @@
+{
+  "cache": "wiggle-bonk-v6",
+  "files": {
+    "index.html": "d82c7f257dc5529bb31d74311c025ed7718595f8c991d163188d42836627cbf4",
+    "src/main.js": "d4f1158e5101d39b64e3b7cfa55dc764d7a83b24260bb0f1f26eeb8b7ce75359",
+    "src/logic.js": "81e6223f184384a28d758129f033238be380331a5843162764e52e6f68e1b2f8",
+    "src/render.js": "06879c0905734185fa272d35987133356f8de8ad4cf9911399f7048fdfc95e26",
+    "src/audio.js": "1c0762b1a89c61a1ff00b5253b16d34dc79cd2ae6242608d55dfcb19672046d6",
+    "src/tilt.js": "e71c30bc9956719bdf3380589655a9d3ec4f121f79277de04831aa81c0e3e3cf",
+    "src/terrain.js": "00acefacf3283a2da3120e86102d15c7e3a975b747e5058da41dff745c5bb928",
+    "src/styles.css": "a85e17a102c8e5cc1af01521d8868ebb7af11fed9613b135b2c16c2eaba9c995",
+    "manifest.webmanifest": "679240931fedd3135d7bc743ba3079f09c01533d98d7da263b0dfaece2474b0e",
+    "icon.svg": "83c05bd71cc94963d38eb5d6af50ba55b1bf7efb466ae60e530119b93a0d95ac"
+  }
+}
