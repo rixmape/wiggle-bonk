@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  W, H, MATCH, DAILY, DEFAULT_SETTINGS, BOARD_KEYS, newMatch, recordRound, roundNumber, firstSide, roundSeed, dateKey, dailySeed,
-  pathLength, pathUntil, clampSettings, createWorld, startTurn, stepTrace, tapArmed, placeGobblers, recordDaily, dailyShare, beginDaily, updateDaily, closeDaily, settleDaily, randomBases, rng, withBases,
+  W, H, DEFAULT_SETTINGS, newMatch, recordRound, roundNumber, openerFor, roundSeed, dateKey, dailySeed, THEMES,
+  clampSettings, createWorld, startTurn, stepTrace, tapArmed, placeGobblers, dailyRunAction, settleDailyExcept, DAILY_RUN, recordDaily, dailyShare, beginDaily, updateDaily, closeDaily, settleDaily, randomBases, rng, withBases,
 } from '../src/logic.js';
+import { dailySetup, effectiveSetup, boardFor, clampSetup } from '../src/rules.js';
 import { existsSync } from 'node:fs';
-import { terrainProps, rippleAt, cloudX, BANDS, TERRAIN } from '../src/terrain.js';
-import { TEAM_SHAPE, shakeOffset, tapLabelSpot } from '../src/render.js';
+import { terrainProps, rippleAt, cloudX, streakX, BANDS, TERRAIN, THEME_TERRAIN } from '../src/terrain.js';
+import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD } from '../src/render.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -18,17 +19,38 @@ test('a best-of-five match ends when one side takes three rounds', () => {
   assert.deepEqual([m.wins, m.winner, roundNumber(m)], [{ player: 2, enemy: 2 }, null, 5]);
   m = recordRound(m, 'enemy');
   assert.equal(m.winner, 'enemy');
-  assert.equal(m.history.length, MATCH.rounds);
+  assert.equal(m.history.length, m.rounds);
   assert.equal(recordRound(m, 'player'), m, 'a finished match ignores extra rounds');
   let sweep = newMatch();
-  for (let i = 0; i < MATCH.toWin; i++) sweep = recordRound(sweep, 'player');
+  for (let i = 0; i < sweep.toWin; i++) sweep = recordRound(sweep, 'player');
   assert.deepEqual([sweep.winner, sweep.history.length], ['player', 3]);
   assert.throws(() => recordRound(newMatch(), 'nobody'));
-  assert.deepEqual(newMatch(), { wins: { player: 0, enemy: 0 }, history: [], winner: null });
+  assert.deepEqual(newMatch(), { wins: { player: 0, enemy: 0 }, history: [], winner: null, rounds: 5, toWin: 3 });
 });
 
-test('rounds alternate who launches first and get distinct seeds', () => {
-  assert.deepEqual([1, 2, 3, 4, 5].map(firstSide), ['player', 'enemy', 'player', 'enemy', 'player']);
+test('best of 3 and best of 7 need a majority of rounds, other counts fall back to 5', () => {
+  for (const [rounds, toWin] of [[3, 2], [5, 3], [7, 4]]) {
+    let m = newMatch(rounds);
+    assert.equal(m.toWin, toWin);
+    for (let i = 0; i < toWin - 1; i++) m = recordRound(recordRound(m, 'player'), 'enemy');
+    assert.equal(m.winner, null);
+    m = recordRound(m, 'enemy');
+    assert.equal(m.winner, 'enemy');
+    assert.equal(m.history.length, rounds);
+  }
+  assert.equal(newMatch(4).rounds, 5);
+});
+
+test('a seeded coin picks who opens the match, then the loser of each round opens the next', () => {
+  let player = 0;
+  for (let seed = 1; seed <= 1000; seed++) if (openerFor(newMatch(), seed) === 'player') player++;
+  assert.ok(Math.abs(player / 1000 - 0.5) < 0.05, `match openers ${player} of 1000 by player`);
+  assert.equal(openerFor(newMatch(), 7), openerFor(newMatch(), 7), 'deterministic');
+  assert.equal(openerFor(recordRound(newMatch(), 'player'), 7), 'enemy');
+  assert.equal(openerFor(recordRound(recordRound(newMatch(), 'player'), 'enemy'), 7), 'player');
+});
+
+test('rounds get distinct seeds', () => {
   const seeds = [1, 2, 3, 4, 5].map((r) => roundSeed(77, r));
   assert.equal(seeds[0], 77);
   assert.equal(new Set(seeds).size, 5);
@@ -47,27 +69,19 @@ test('the daily seed depends only on the UTC calendar date', () => {
   assert.equal(keys.size, 365, 'every day of a year gets its own board');
 });
 
-test('the daily board ignores personal settings so everyone gets the same layout', () => {
-  assert.deepEqual(Object.keys(DAILY.board).sort(), [...BOARD_KEYS].sort());
-  for (const k of BOARD_KEYS) assert.equal(DAILY.board[k], DEFAULT_SETTINGS[k]);
-  const seed = dailySeed(new Date(Date.UTC(2026, 10, 28, 8)));
-  const a = createWorld(roundSeed(seed, 1), { ...DAILY.board }).world;
-  const b = createWorld(roundSeed(seed, 1), { ...clampSettings({ holeCount: 2, baseCount: 8 }), ...DAILY.board }).world;
+test('the daily board ignores personal setup so everyone gets the same layout', () => {
+  const day = new Date(Date.UTC(2026, 10, 28, 8));
+  assert.deepEqual(dailySetup(day), dailySetup(new Date(Date.UTC(2026, 10, 28, 22))));
+  const mine = clampSetup({ holeCount: 2, baseCount: 8, theme: 'ice', rounds: 3, difficulty: 'hard' });
+  assert.deepEqual(effectiveSetup('daily', mine, dailySetup(day)), effectiveSetup('daily', {}, dailySetup(day)));
+  const seed = dailySeed(day);
+  const a = createWorld(roundSeed(seed, 1), boardFor(dailySetup(day))).world;
+  const b = createWorld(roundSeed(seed, 1), boardFor(effectiveSetup('daily', mine, dailySetup(day)))).world;
   assert.deepEqual(a, b);
-  assert.equal(DAILY.difficulty, 'medium');
-});
-
-test('ghost paths replay a prefix of the last tracer by travelled distance', () => {
-  const pts = [{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }];
-  assert.equal(pathLength(pts), 20);
-  assert.deepEqual(pathUntil(pts, 0), [{ x: 0, y: 0 }]);
-  assert.deepEqual(pathUntil(pts, 15), [{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 5, y: 10 }]);
-  assert.deepEqual(pathUntil(pts, 99), pts);
-  assert.deepEqual(pathUntil([], 5), []);
-  const world = { holes: [], baseR: 24, baseCount: 1, bases: { enemy: [], player: [{ x: 180, y: 600, r: 24, alive: true }] } };
-  let turn = startTurn(world, 'player', 0);
-  for (let i = 0; i < 60; i++) turn = stepTrace(world, turn, 1 / 60, 0.4);
-  assert.ok(Math.abs(pathLength(turn.points) - turn.travelled) < 1e-6, 'path length matches the travelled distance');
+  assert.equal(dailySetup(day).difficulty, 'medium');
+  const themes = new Set();
+  for (let d = 1; d <= 30; d++) themes.add(dailySetup(new Date(Date.UTC(2026, 0, d))).theme);
+  assert.deepEqual([...themes].sort(), [...THEMES].sort(), 'the daily theme varies across a month');
 });
 
 test('the tap guide setting defaults on and survives garbage', () => {
@@ -93,6 +107,12 @@ test('playfield scenery is deterministic, stays in bounds and keeps its bands in
   }
   for (const cl of a.clouds) for (const t of [0, 13, 999]) assert.ok(cloudX(cl, t) >= -150 && cloudX(cl, t) <= W + 150);
   assert.ok(Object.values(TERRAIN).every((c) => /^#[0-9a-f]{6}$/.test(c)));
+  assert.deepEqual(Object.keys(THEME_TERRAIN).sort(), [...THEMES].sort());
+  for (const t of THEMES) assert.deepEqual(Object.keys(THEME_TERRAIN[t]).sort(), Object.keys(TERRAIN).sort(), `${t} paints every layer`);
+  for (const [x, y] of [['meadow', 'ice'], ['meadow', 'windy'], ['ice', 'windy']]) {
+    for (const layer of ['bog', 'shore', 'meadowYou']) assert.notEqual(THEME_TERRAIN[x][layer], THEME_TERRAIN[y][layer], `${x} and ${y} differ on ${layer}`);
+  }
+  for (const r of a.ripples) assert.notEqual(streakX(r, 20, 1), streakX(r, -20, 1), 'streaks follow the wind direction');
 });
 
 test('each team has its own body shape and topper, not only its own colour', () => {
@@ -123,10 +143,13 @@ test('the app is named Wiggle Bonk everywhere and every path is base-relative', 
   for (const m of html.matchAll(/\s(?:href|src)="([^"#][^"]*)"/g)) assert.ok(!m[1].startsWith('/'), `absolute path ${m[1]}`);
   for (const icon of manifest.icons) assert.ok(!icon.src.startsWith('/'));
   assert.match(read('src/main.js'), /register\('\.\/sw\.js'\)/);
-  for (const file of ['index.html', 'manifest.webmanifest', 'src/main.js', 'src/render.js', 'src/logic.js', 'sw.js', 'package.json', 'README.md', 'DESIGN.md']) {
+  for (const file of ['index.html', 'manifest.webmanifest', 'src/main.js', 'src/render.js', 'src/logic.js', 'src/rules.js', 'src/campaign.js', 'src/wardrobe.js', 'src/terrain.js', 'src/styles.css', 'sw.js', 'package.json', 'README.md', 'DESIGN.md', 'HANDOFF.md']) {
     assert.doesNotMatch(read(file), /\bTracer\b(?! line)/, `${file} still names the game Tracer`);
     assert.doesNotMatch(read(file), /\u2014/, `${file} has an em dash`);
+    assert.doesNotMatch(read(file), /Pass (&|&amp;|and) Play|pass-and-play/i, `${file} still says Pass & Play`);
+    assert.doesNotMatch(read(file), /(?<!btn-)ghost/i, `${file} still mentions the removed ghost path`);
   }
+  assert.match(read('index.html'), />Play with Friend</);
 });
 
 test('a tracer cannot be tapped until it has travelled and left its own half', () => {
@@ -205,21 +228,25 @@ test('the service worker caches only good http responses and falls back after a 
   assert.match(sw, /cache: 'reload'/);
   assert.match(sw, /NETWORK_TIMEOUT_MS = 3000/);
   assert.match(sw, /catch \{\}/);
+  assert.match(sw, /ks\.filter\(\(k\) => k\.startsWith\('wiggle-bonk-'\) && k !== CACHE\)/, 'activate only clears old wiggle-bonk caches on the shared origin');
 });
 
-test('the TAP! sticker sits away from the approach, clear of gobblers and inside the field', () => {
+test('the TAP! sticker sits beside the line, clear of the path ahead, other blips, gobblers and the field edges', () => {
   const size = { w: 70, h: 34 };
   const b = { x: 180, y: 180, r: 24 };
-  const fromBelow = tapLabelSpot(b, { x: 180, y: 208 }, [], size);
-  assert.ok(fromBelow.y < b.y, 'approach from below puts the sticker above');
-  const fromLeft = tapLabelSpot(b, { x: 154, y: 190 }, [], size);
-  assert.ok(fromLeft.x > b.x, 'approach from the left puts it to the right');
-  const holes = [{ x: 180, y: 112, r: 20 }];
-  const spot = tapLabelSpot(b, { x: 180, y: 208 }, holes, size);
-  const nx = Math.max(spot.x - 35, Math.min(180, spot.x + 35)), ny = Math.max(spot.y - 17, Math.min(112, spot.y + 17));
-  assert.ok(Math.hypot(nx - 180, ny - 112) >= 26, 'steers clear of the gobbler');
+  const up = -Math.PI / 2;
+  const box = (s) => ({ left: s.x - 35, right: s.x + 35, top: s.y - 17, bottom: s.y + 17 });
+  const near = (s, p, r) => { const q = box(s); return Math.hypot(p.x - Math.max(q.left, Math.min(p.x, q.right)), p.y - Math.max(q.top, Math.min(p.y, q.bottom))) < r; };
+  const climbing = tapLabelSpot(b, { x: 180, y: 208 }, [], size, { heading: up });
+  assert.ok(Math.abs(climbing.y - b.y) < Math.abs(climbing.x - b.x), 'a climbing line gets the sticker to its side');
+  for (let d = 0; d <= LOOKAHEAD; d += 5) assert.ok(!near(climbing, { x: 180, y: 208 - d }, 6 + d * 0.3), 'never on the path ahead');
+  const blocked = tapLabelSpot(b, { x: 180, y: 208 }, [], size, { heading: up, blips: [{ x: b.x + 70, y: b.y, r: 24 }] });
+  assert.ok(blocked.x < b.x, 'steers away from the next blip');
+  const holes = [{ x: 100, y: 180, r: 20 }];
+  const both = tapLabelSpot(b, { x: 180, y: 208 }, holes, size, { heading: up, blips: [{ x: 260, y: 180, r: 24 }] });
+  assert.ok(!near(both, holes[0], 26) && !near(both, { x: 260, y: 180 }, 24), 'clear of gobblers and blips together');
   for (const x of [26, 334]) {
-    const s = tapLabelSpot({ x, y: 130, r: 24 }, { x, y: 158 }, [], size);
+    const s = tapLabelSpot({ x, y: 130, r: 24 }, { x, y: 158 }, [], size, { heading: up });
     assert.ok(s.x - 35 >= 2 && s.x + 35 <= W - 2 && s.y - 17 >= 72, `inside the field at x=${x}`);
   }
 });
@@ -250,4 +277,19 @@ test('tutorial art stays inside its rounded card and the desktop frame matches t
   assert.match(avoid, /<clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"\/>/);
   assert.match(avoid, /<g clip-path="url\(#avoid-clip\)"><rect x="10"[^>]*\/><rect x="276"[^>]*\/><\/g>/);
   assert.match(read('src/styles.css'), /width: calc\(\(100dvh - 56px\) \* 360 \/ 760 \+ 8px\)/);
+});
+
+test('an in-progress daily run resumes in its own tab, stays put for another live tab and expires on later days', () => {
+  const run = { date: '2026-11-28', owner: 'a', beat: 10_000, match: { wins: { player: 1, enemy: 0 } } };
+  const at = (now, me, today = '2026-11-28') => dailyRunAction(run, { now, me, today });
+  assert.equal(at(11_000, 'a'), 'resume', 'the same tab after a reload');
+  assert.equal(at(11_000, 'b'), 'busy', 'another tab with a fresh heartbeat');
+  assert.equal(at(10_000 + DAILY_RUN.staleMs + 1, 'b'), 'resume', 'a killed app resumes once its heartbeat is stale');
+  assert.equal(at(11_000, 'b', '2026-11-29'), 'expire');
+  assert.equal(dailyRunAction(null, { now: 0, me: 'a', today: 'x' }), 'none');
+  assert.equal(dailyRunAction({ date: 3 }, { now: 0, me: 'a', today: 'x' }), 'none');
+  const store = { '2026-11-28': { status: 'playing', result: 'lose' }, '2026-11-27': { status: 'playing', result: 'lose' } };
+  const settled = settleDailyExcept(store, '2026-11-28');
+  assert.deepEqual([settled['2026-11-28'].status, settled['2026-11-27'].status], ['playing', 'abandoned']);
+  assert.equal(settleDailyExcept(store, null)['2026-11-28'].status, 'abandoned');
 });

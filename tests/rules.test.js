@@ -1,0 +1,171 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  MODES, BOT_MODES, CHOICES, FLAGS, NUMBERS, SETUP_KEYS, SETUP_RULES, DEFAULT_SETUP, clampSetup, setupOption, setupAction, settingOption,
+  applyNeeds, dailySetup, effectiveSetup, powerKindsFor, boardFor, surpriseSetup, outfitOption, levelOption, backTarget,
+} from '../src/rules.js';
+import { DIFFICULTIES, THEMES, POWER_KINDS, createWorld, placeGobblers, stockPowers, withBases, randomBases, rng, playAiTurn, clampSettings } from '../src/logic.js';
+import { LEVELS, levelSetup } from '../src/campaign.js';
+import { OUTFITS } from '../src/wardrobe.js';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const DAY = new Date(Date.UTC(2026, 10, 28, 9));
+const fixedFor = (mode, i = 0) => (mode === 'daily' ? dailySetup(DAY) : mode === 'campaign' ? levelSetup(LEVELS[i % LEVELS.length]) : null);
+const OFFABLE = ['gobblerMove', 'powerUps', ...POWER_KINDS];
+
+function* combos() {
+  const axes = [
+    ['difficulty', DIFFICULTIES], ['theme', THEMES], ['rounds', CHOICES.rounds], ['tracerSpeed', CHOICES.tracerSpeed], ['gobblerMove', CHOICES.gobblerMove],
+    ['powerUps', [true, false]], ['shield', [true, false]], ['split', [true, false]], ['freeze', [true, false]], ['holeCount', [0, 1, 7, 14]],
+  ];
+  const walk = function* (i, acc) {
+    if (i === axes.length) { yield { ...DEFAULT_SETUP, ...acc }; return; }
+    for (const v of axes[i][1]) yield* walk(i + 1, { ...acc, [axes[i][0]]: v });
+  };
+  yield* walk(0, {});
+}
+
+test('every setup option, flag and number is declared in the one rules table and appears on the setup screen', () => {
+  assert.deepEqual(Object.keys(SETUP_RULES).sort(), [...SETUP_KEYS].sort());
+  const onScreen = [...html.matchAll(/data-opt="([a-zA-Z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(onScreen)].sort(), [...SETUP_KEYS].sort(), 'no option escapes the rules table');
+  for (const key of SETUP_KEYS) assert.match(html, new RegExp(`name="${key}"`), `${key} has a control`);
+  for (const k of FLAGS) assert.equal(typeof DEFAULT_SETUP[k], 'boolean');
+  for (const k of Object.keys(NUMBERS)) assert.equal(typeof DEFAULT_SETUP[k], 'number');
+});
+
+test('exhaustive mode x setup combinations never offer or apply an unavailable option', () => {
+  let checked = 0;
+  let sampled = 0;
+  for (const mode of MODES) {
+    let n = 0;
+    for (const draft of combos()) {
+      n++;
+      const fixed = fixedFor(mode, n);
+      const eff = effectiveSetup(mode, draft, fixed);
+      const offered = [];
+      for (const key of SETUP_KEYS) {
+        const a = setupOption(key, mode, draft);
+        if (a.offered && a.enabled) offered.push(key);
+        if (a.offered && !a.enabled) assert.ok(typeof a.reason === 'string' && a.reason.length > 8 && a.reason.length < 100 && !/—/.test(a.reason), `${mode} ${key} needs a friendly reason`);
+        if (a.enabled) assert.equal(SETUP_RULES[key].needs(clampSetup(draft)), null, `${mode} offers ${key} with unmet needs`);
+      }
+      if (mode === 'pvp') assert.ok(!setupOption('difficulty', mode, draft).offered, 'no bot brains with two humans');
+      if (BOT_MODES.has(mode) && mode === 'ai') assert.ok(offered.includes('difficulty'));
+      if (['daily', 'campaign', 'demo'].includes(mode)) {
+        assert.deepEqual(offered, [], `${mode} locks its setup`);
+        assert.deepEqual(eff, effectiveSetup(mode, DEFAULT_SETUP, fixed), `${mode} ignores the personal draft`);
+        assert.equal(setupAction('surprise', mode).enabled, false);
+      } else assert.equal(setupAction('surprise', mode).enabled, true);
+      for (const key of OFFABLE) if (eff[key] && eff[key] !== 'off') assert.equal(SETUP_RULES[key].needs(eff), null, `${mode} applies ${key} although unavailable`);
+      const kinds = powerKindsFor(eff);
+      assert.deepEqual(boardFor(eff).powerKinds, kinds);
+      for (const k of kinds) assert.ok(eff.powerUps && eff[k] && !SETUP_RULES[k].needs(eff), `${mode} drops ${k} although unavailable`);
+      if (eff.gobblerMove === 'off' || eff.holeCount === 0) assert.ok(!kinds.includes('freeze'), 'no freeze without moving gobblers');
+      if (eff.holeCount === 0) assert.ok(!kinds.includes('shield') && eff.gobblerMove === 'off', 'no shield or movement without gobblers');
+      if (!eff.powerUps) assert.deepEqual(kinds, []);
+      if (mode === 'pvp') assert.equal(eff.difficulty, DEFAULT_SETUP.difficulty);
+      checked++;
+      if (n % 211 === 0) {
+        sampled++;
+        const seed = n * 31 + mode.length;
+        const { world: w0 } = createWorld(seed, boardFor(eff));
+        let world = withBases(w0, 'player', randomBases(rng(seed), 'player', w0.baseCount, w0.baseR));
+        world = stockPowers(placeGobblers(world, seed, boardFor(eff)).world, seed);
+        for (const p of world.powers) assert.ok(kinds.includes(p.kind), `${mode} spawned ${p.kind}`);
+        assert.equal(world.move, eff.gobblerMove);
+        if (BOT_MODES.has(mode)) {
+          const { turn } = playAiTurn(world, 'enemy', rng(seed), eff.difficulty);
+          for (const i of turn.taken) assert.ok(kinds.includes(world.powers[i].kind), 'the AI only ever collects allowed power-ups');
+          if (eff.gobblerMove === 'off') assert.equal(turn.frozenAt, null);
+        }
+      }
+    }
+  }
+  assert.equal(checked, MODES.length * 15552);
+  assert.ok(sampled > 300, `sampled ${sampled} played boards`);
+});
+
+test('applyNeeds switches off every unmet dependency and keeps everything else', () => {
+  const s = applyNeeds({ ...DEFAULT_SETUP, holeCount: 0, gobblerMove: 'fast', freeze: true, shield: true, split: true });
+  assert.deepEqual([s.gobblerMove, s.freeze, s.shield, s.split, s.powerUps], ['off', false, false, true, true]);
+  const off = applyNeeds({ ...DEFAULT_SETUP, powerUps: false });
+  assert.deepEqual([off.shield, off.split, off.freeze], [false, false, false]);
+  assert.equal(applyNeeds({ ...DEFAULT_SETUP, gobblerMove: 'slow' }).freeze, true);
+  const draft = clampSetup({ ...DEFAULT_SETUP, gobblerMove: 'off', freeze: true });
+  assert.equal(draft.freeze, true, 'the draft remembers the choice for when moving gobblers come back');
+  assert.equal(setupOption('freeze', 'ai', draft).reason, 'Freeze needs moving gobblers.');
+});
+
+test('setup drafts survive garbage and remember choices', () => {
+  assert.deepEqual(clampSetup(null), { ...DEFAULT_SETUP });
+  const s = clampSetup({ theme: 'lava', rounds: '7', holeCount: 99, baseSize: 'x', shield: 'yes', difficulty: 'hard' });
+  assert.deepEqual([s.theme, s.rounds, s.holeCount, s.baseSize, s.shield, s.difficulty], ['meadow', 7, 14, 24, true, 'hard']);
+  assert.throws(() => setupOption('laser', 'ai', {}));
+});
+
+test('surprise me only ever produces available, valid mixes', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 600; seed++) {
+    const s = surpriseSetup(rng(seed), { ...DEFAULT_SETUP, difficulty: 'hard' });
+    assert.deepEqual(s, clampSetup(s));
+    assert.equal(s.difficulty, 'hard', 'bot brains stay as chosen');
+    for (const key of OFFABLE) if (s[key] && s[key] !== 'off') assert.equal(SETUP_RULES[key].needs(s), null, `seed ${seed} ${key}`);
+    seen.add(`${s.theme}-${s.gobblerMove}`);
+  }
+  assert.equal(seen.size, 9, 'every theme and movement mix shows up');
+});
+
+test('tilt sensitivity and calibration need Tilt to steer', () => {
+  const off = clampSettings({});
+  assert.equal(off.tiltSteer, false);
+  assert.deepEqual(settingOption('tiltSensitivity', off), { offered: true, enabled: false, reason: 'Turn on Tilt to steer first.' });
+  assert.equal(settingOption('calibrate', off).offered, false);
+  const on = clampSettings({ tiltSteer: true });
+  assert.equal(settingOption('tiltSensitivity', on).enabled, true);
+  assert.deepEqual([settingOption('calibrate', on).offered, settingOption('calibrate', on).enabled], [true, true]);
+  assert.throws(() => settingOption('warp', on));
+});
+
+test('puzzles unlock strictly in order', () => {
+  for (let trial = 0; trial < 200; trial++) {
+    const rand = rng(trial);
+    const stars = LEVELS.map(() => Math.floor(rand() * 4) * (rand() < 0.7 ? 1 : 0));
+    for (let i = 0; i < LEVELS.length; i++) {
+      const open = levelOption(i, { stars });
+      assert.equal(open.enabled, i === 0 || stars[i - 1] > 0);
+      if (!open.enabled) assert.equal(open.reason, `Clear puzzle ${i} first to unlock this one.`);
+    }
+  }
+});
+
+test('outfits unlock from stars and wins with a friendly reason', () => {
+  for (const o of OUTFITS) {
+    assert.equal(outfitOption(o, { stars: 99, wins: 99 }).enabled, true);
+    const locked = outfitOption(o, { stars: 0, wins: 0 });
+    if (o.id === 'none') assert.equal(locked.enabled, true);
+    else assert.ok(!locked.enabled && /unlock/.test(locked.reason) && locked.short.length <= 18 && /\d+ \/ \d+/.test(locked.progress), o.id);
+  }
+});
+
+test('Back always leads somewhere sensible: screens go where they came from, play pauses, pause resumes', () => {
+  const states = ['tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe', 'place', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round', 'paused', 'over', 'levelover'];
+  const targets = new Set(['menu', 'settings', 'setup', 'campaign', 'paused', 'resume']);
+  for (const state of states) for (const mode of MODES) for (const freshMatch of [true, false]) for (const from of ['menu', 'settings']) {
+    const t = backTarget(state, { mode, freshMatch, tutReturn: from, calibReturn: from });
+    assert.ok(targets.has(t), `${state} -> ${t}`);
+    assert.notEqual(t, state);
+    if (['select', 'aim', 'ai', 'resolve', 'handoff', 'round'].includes(state)) assert.equal(t, 'paused');
+  }
+  assert.equal(backTarget('menu'), null);
+  assert.equal(backTarget('boot'), null);
+  assert.equal(backTarget('paused'), 'resume');
+  assert.equal(backTarget('place', { freshMatch: true, mode: 'ai' }), 'setup');
+  assert.equal(backTarget('place', { freshMatch: false, mode: 'pvp' }), 'paused', 'player 2 never backs into player 1\'s secret placement');
+  assert.equal(backTarget('tutorial', { tutReturn: 'settings' }), 'settings');
+  assert.equal(backTarget('calibrate', { calibReturn: 'settings' }), 'settings');
+  assert.equal(backTarget('over', { mode: 'ai' }), 'menu', 'the match sheet Back matches its Menu button');
+  assert.equal(backTarget('levelover', { mode: 'campaign' }), 'campaign');
+  assert.throws(() => backTarget('nowhere'));
+});

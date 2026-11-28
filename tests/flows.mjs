@@ -12,16 +12,42 @@ export async function fresh(c, base, query = '', stored = null) {
   await c.waitFor('document.body.dataset.state !== "boot"');
 }
 
-export async function setSettings(c, values) {
-  await c.click('#open-settings');
-  await c.waitFor('document.body.dataset.state === "settings"');
+const formSetter = (formId) => async (c, values) => {
   for (const [name, value] of Object.entries(values)) {
-    await c.evaluate(`(() => { const f = document.getElementById('settings-form');
+    await c.evaluate(`(() => { const f = document.getElementById('${formId}');
       const el = f.elements[${JSON.stringify(name)}];
-      if (el instanceof RadioNodeList) { f.querySelector('input[name=${name}][value=' + ${JSON.stringify(String(value))} + ']').click(); return; }
+      if (el instanceof RadioNodeList) { f.querySelector('input[name=${name}][value="' + ${JSON.stringify(String(value))} + '"]').click(); return; }
       if (el.type === 'checkbox') { if (el.checked !== ${JSON.stringify(value)}) el.click(); return; }
       el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   }
+};
+const fillSettings = formSetter('settings-form');
+
+export async function setSettings(c, values) {
+  await c.click('#open-settings');
+  await c.waitFor('document.body.dataset.state === "settings"');
+  await fillSettings(c, values);
+}
+
+/** Sets setup controls on the open setup screen. */
+export const setSetup = formSetter('setup-form');
+
+/** From the menu: opens a mode's setup, optionally changes it, and starts placement. */
+export async function startMode(c, mode = 'ai', values = {}) {
+  await c.click(`#play-${mode}`);
+  await c.waitFor('document.body.dataset.state === "setup"');
+  await setSetup(c, values);
+  await c.click('#start-btn');
+  await c.waitFor('document.body.dataset.state === "place"');
+}
+
+/** Centre of an element in CSS pixels. */
+export const centre = (c, sel) => c.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+
+/** Presses the BONK button like a finger or mouse would. */
+export async function bonk(c) {
+  const p = await centre(c, '#bonk-btn');
+  await c.tapAt(p.x, p.y);
 }
 
 export async function placeByHand(c, side = 'player') {
@@ -100,8 +126,8 @@ const AUDIT = `(() => {
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && !el.closest('[hidden]') && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
   };
-  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, input[type=range], svg.mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
-    + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter, .btn), .placehint:not([hidden]) p';
+  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], svg.mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
+    + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini)';
   const scrollBox = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; } return null; };
   const els = [...document.querySelectorAll(sel)].filter(shown).filter((el) => {
     const card = el.closest('.tut-card');
@@ -121,7 +147,7 @@ const AUDIT = `(() => {
   const rects = els.map((el) => ({ el, r: visibleRect(el) })).filter((x) => x.r);
   for (const { el, r } of rects) {
     if (r.left < app.left - 1 || r.right > app.right + 1 || r.top < app.top - 1 || r.bottom > app.bottom + 1) issues.push('outside app: ' + name(el));
-    if (el.matches('button, .toggle, .field > span, legend, .tut-count') && el.scrollWidth > el.clientWidth + 1) issues.push('clipped text: ' + name(el));
+    if (el.matches('button, .toggle, .field > span, legend, .tut-count, .seg') && el.scrollWidth > el.clientWidth + 1) issues.push('clipped text: ' + name(el));
     if (el.matches('button') && getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollHeight > el.clientHeight + 2) issues.push('clipped text: ' + name(el));
   }
   const hit = (a, b, pad = 1) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > pad && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > pad;
@@ -130,10 +156,17 @@ const AUDIT = `(() => {
     if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
     if (hit(a.r, b.r)) issues.push('overlap: ' + name(a.el) + ' x ' + name(b.el));
   }
+  const note = document.querySelector('#toast.show.note');
+  if (note && shown(note)) for (const el of document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn)')) if (shown(el) && hit(note.getBoundingClientRect(), el.getBoundingClientRect())) issues.push('note toast covers the HUD: ' + name(el));
+  for (const head of document.querySelectorAll('.screen:not([hidden]) .screen-head')) {
+    const back = head.querySelector('.back-btn');
+    const title = head.querySelector('h2');
+    if (back && title && shown(title) && title.getBoundingClientRect().left - back.getBoundingClientRect().right < 12) issues.push('title crowds the Back pill: ' + name(title));
+  }
   const s = window.wiggleBonk.snapshot();
   const playing = ['place', 'select', 'aim', 'ai', 'resolve'].includes(s.state);
   if (playing && s.world) {
-    const ui = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter, .btn), .placehint:not([hidden]) p')].filter(shown);
+    const ui = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini), .steer-hint:not([hidden]) .hint-label')].filter(shown);
     const groups = [['enemy', s.world.bases.enemy], ['player', s.world.bases.player]];
     if (s.place) groups.push([s.place.side, s.place.bases]);
     const zones = { enemy: { top: 100, bottom: 250 }, player: { top: 510, bottom: 660 } };
@@ -156,8 +189,8 @@ const AUDIT = `(() => {
     }
   }
   if (s.state === 'aim' && s.turn) {
-    const overlays = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .tiltmeter), #toast.show')].filter(shown);
-    const marks = s.world.holes.map((h) => ({ what: 'gobbler', p: h, r: h.r })).concat([{ what: 'tracer tip', p: s.turn.tip, r: 6 }]);
+    const overlays = [...document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter), #toast.show')].filter(shown);
+    const marks = window.wiggleBonk.drawn().holePositions.map((h) => ({ what: 'gobbler', p: h, r: h.r })).concat(s.world.powers.map((p) => ({ what: 'power-up', p, r: 15 }))).concat([{ what: 'tracer tip', p: s.turn.tip, r: 6 }]);
     for (const m of marks) {
       const a = window.wiggleBonk.toScreen(m.p.x - m.r, m.p.y - m.r);
       const b = window.wiggleBonk.toScreen(m.p.x + m.r, m.p.y + m.r);
@@ -173,6 +206,9 @@ const AUDIT = `(() => {
       const t = s.turn.tip;
       if (t.x > box.left - 4 && t.x < box.right + 4 && t.y > box.top - 4 && t.y < box.bottom + 4) issues.push('TAP! sticker covers the tracer tip');
       if (box.left < 0 || box.right > 360 || box.top < 0 || box.bottom > 760) issues.push('TAP! sticker leaves the field');
+      const near = (p, r) => Math.hypot(p.x - Math.max(box.left, Math.min(p.x, box.right)), p.y - Math.max(box.top, Math.min(p.y, box.bottom))) < r;
+      for (const sd of ['enemy', 'player']) for (const b of s.world.bases[sd]) if (b.alive && near(b, b.r)) issues.push('TAP! sticker covers a live blip');
+      for (let d = 10; d <= 60; d += 5) if (near({ x: lb.tip.x + Math.cos(lb.heading) * d, y: lb.tip.y + Math.sin(lb.heading) * d }, 4)) { issues.push('TAP! sticker covers the path ahead'); break; }
     }
   }
   return [...new Set(issues)];

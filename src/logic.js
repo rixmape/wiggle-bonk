@@ -1,4 +1,4 @@
-/** Pure, seeded game rules for Wiggle Bonk: settings, world generation, placement, tracer, tap rule, AI, matches and daily boards. */
+/** Pure, seeded game rules for Wiggle Bonk: board, world generation, placement, tracer physics, power-ups, tap rule, AI, matches and daily boards. */
 export const W = 360;
 export const H = 760;
 export const ZONES = {
@@ -9,34 +9,57 @@ export const ZONES = {
 export const TRACER = { speed: 118, slowdown: 0.5, grace: 0.15, turnRate: 1.9, maxDeviation: (72 * Math.PI) / 180, step: 2.5 };
 export const GUARD_SCALE = 1.3;
 export const HIT_PAD = 4;
+export const LINE_HALF = 5;
+export const GOBBLER_RIM = -4;
+export const HOLE_REACH = GOBBLER_RIM + LINE_HALF;
 export const BASE_GAP = 8;
 export const HOLE_GAP = 24;
 export const SIDES = ['player', 'enemy'];
 export const DIFFICULTIES = ['easy', 'medium', 'hard'];
+export const THEMES = ['meadow', 'ice', 'windy'];
+export const SPEEDS = Object.freeze({ slow: 0.8, normal: 1, fast: 1.25 });
+export const MOVES = Object.freeze({ off: 0, slow: 0.7, fast: 1.4 });
+export const POWER_KINDS = ['shield', 'split', 'freeze'];
+export const POWER = Object.freeze({ r: 20, reach: 4, perRound: 2, gap: 12 });
+export const ICE = Object.freeze({ grip: 3 });
+export const WIND = Object.freeze({ speed: 20 });
+export const MOVE_AMP = 46;
+export const GUARD_SHARE = 0.75;
 
-export const SETTINGS_SPEC = {
+export const BOARD_SPEC = {
   holeSize: { min: 8, max: 26, step: 1, fallback: 14 },
   holeCount: { min: 0, max: 14, step: 1, fallback: 7 },
   baseSize: { min: 16, max: 34, step: 1, fallback: 24 },
   baseCount: { min: 1, max: 8, step: 1, fallback: 4 },
+};
+export const SETTINGS_SPEC = {
   tiltSensitivity: { min: 0.5, max: 2.5, step: 0.1, fallback: 1 },
 };
+export const DEFAULT_BOARD = Object.freeze({
+  ...Object.fromEntries(Object.entries(BOARD_SPEC).map(([k, s]) => [k, s.fallback])),
+  theme: 'meadow',
+  tracerSpeed: 'normal',
+  gobblerMove: 'off',
+  powerKinds: [],
+});
 export const DEFAULT_SETTINGS = Object.freeze({
-  ...Object.fromEntries(Object.entries(SETTINGS_SPEC).map(([k, s]) => [k, s.fallback])),
-  difficulty: 'medium',
+  tiltSensitivity: SETTINGS_SPEC.tiltSensitivity.fallback,
   sound: true,
   vibration: true,
   neutralTilt: 0,
   calibrated: false,
   tutorialSeen: false,
   tapGuide: true,
+  tiltSteer: false,
+  outfit: 'none',
 });
-export const BOARD_KEYS = ['holeSize', 'holeCount', 'baseSize', 'baseCount'];
+export const BOARD_KEYS = Object.keys(BOARD_SPEC);
+const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer'];
 
 export const AI_LEVELS = {
-  easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55 },
-  medium: { aimSd: 1.6, reaction: 0.68, fumble: 0.14, scout: 3, lookahead: 52, holeScale: 0.85, wobble: 0.5 },
-  hard: { aimSd: 1.6, reaction: 0.4, fumble: 0.05, scout: 64, lookahead: 56, holeScale: 0.85, wobble: 0.45 },
+  easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55, variants: 1 },
+  medium: { aimSd: 1.6, reaction: 0.68, fumble: 0.14, scout: 3, lookahead: 52, holeScale: 0.85, wobble: 0.5, variants: 2 },
+  hard: { aimSd: 1.4, reaction: 0.4, fumble: 0.05, scout: 64, lookahead: 62, holeScale: 0.95, wobble: 0.35, variants: 4 },
 };
 const PERFECT_EYE = { lookahead: 75, holeScale: 1, holeMargin: 9, wobble: 0, wobblePhase: 0 };
 
@@ -64,20 +87,35 @@ export function gaussian(rand) {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
 }
 
-/** Returns a complete, valid settings object from any untrusted input. */
-export function clampSettings(raw) {
-  const src = raw && typeof raw === 'object' ? raw : {};
-  const out = { ...DEFAULT_SETTINGS };
-  for (const [key, spec] of Object.entries(SETTINGS_SPEC)) {
+function clampNumbers(src, spec, out) {
+  for (const [key, s] of Object.entries(spec)) {
     const n = typeof src[key] === 'string' && src[key].trim() === '' ? NaN : Number(src[key]);
-    out[key] = Number.isFinite(n) ? Number(snap(clamp(n, spec.min, spec.max), spec.step).toFixed(2)) : spec.fallback;
+    out[key] = Number.isFinite(n) ? Number(snap(clamp(n, s.min, s.max), s.step).toFixed(2)) : s.fallback;
   }
-  out.difficulty = DIFFICULTIES.includes(src.difficulty) ? src.difficulty : DEFAULT_SETTINGS.difficulty;
-  for (const key of ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide']) {
-    out[key] = typeof src[key] === 'boolean' ? src[key] : DEFAULT_SETTINGS[key];
-  }
+  return out;
+}
+
+const objectOr = (raw) => (raw && typeof raw === 'object' ? raw : {});
+
+/** Returns complete, valid device settings from any untrusted input. */
+export function clampSettings(raw) {
+  const src = objectOr(raw);
+  const out = clampNumbers(src, SETTINGS_SPEC, { ...DEFAULT_SETTINGS });
+  for (const key of SETTING_FLAGS) out[key] = typeof src[key] === 'boolean' ? src[key] : DEFAULT_SETTINGS[key];
   const tilt = Number(src.neutralTilt);
   out.neutralTilt = Number.isFinite(tilt) ? clamp(tilt, -60, 60) : 0;
+  out.outfit = typeof src.outfit === 'string' && /^[a-z]{1,20}$/.test(src.outfit) ? src.outfit : 'none';
+  return out;
+}
+
+/** Returns a complete, valid board (sizes, counts, theme, tracer speed, gobbler movement, power-up kinds) from any untrusted input. */
+export function clampBoard(raw) {
+  const src = objectOr(raw);
+  const out = clampNumbers(src, BOARD_SPEC, {});
+  out.theme = THEMES.includes(src.theme) ? src.theme : DEFAULT_BOARD.theme;
+  out.tracerSpeed = Object.hasOwn(SPEEDS, src.tracerSpeed) ? src.tracerSpeed : DEFAULT_BOARD.tracerSpeed;
+  out.gobblerMove = Object.hasOwn(MOVES, src.gobblerMove) ? src.gobblerMove : DEFAULT_BOARD.gobblerMove;
+  out.powerKinds = Array.isArray(src.powerKinds) ? POWER_KINDS.filter((k) => src.powerKinds.includes(k)) : [];
   return out;
 }
 
@@ -144,20 +182,27 @@ export function guardLanes(rand, enemy, count, r) {
   return holes;
 }
 
-/** Builds a world from seed and settings, auto-adjusting anything that cannot fit. */
-export function createWorld(seed, rawSettings = DEFAULT_SETTINGS) {
-  const settings = clampSettings(rawSettings);
+/** Signed crosswind for a windy board, seeded so each round blows one way; zero on other themes. */
+export const windFor = (theme, seed) => (theme === 'windy' ? (((seed >>> 3) & 1) ? 1 : -1) * WIND.speed : 0);
+
+/** Builds a world from seed and board, auto-adjusting anything that cannot fit. */
+export function createWorld(seed, rawBoard = DEFAULT_BOARD) {
+  const board = clampBoard(rawBoard);
   const rand = rng(seed);
   const notes = [];
-  const baseR = fittingBaseRadius(settings.baseCount, settings.baseSize);
-  if (baseR < settings.baseSize) notes.push(`Blips shrunk to size ${baseR} so ${settings.baseCount} fit.`);
-  const enemy = randomBases(rand, 'enemy', settings.baseCount, baseR);
-  const holeR = settings.holeSize;
-  const guards = guardLanes(rand, enemy, settings.holeCount, holeR * GUARD_SCALE);
-  const free = scatter(rand, settings.holeCount - guards.length, () => holeR * (0.8 + rand() * 0.4), ZONES.holes, HOLE_GAP, 4000, guards);
+  const baseR = fittingBaseRadius(board.baseCount, board.baseSize);
+  if (baseR < board.baseSize) notes.push(`Blips shrunk to size ${baseR} so ${board.baseCount} fit.`);
+  const enemy = randomBases(rand, 'enemy', board.baseCount, baseR);
+  const holeR = board.holeSize;
+  const guards = guardLanes(rand, enemy, board.holeCount, holeR * GUARD_SCALE);
+  const free = scatter(rand, board.holeCount - guards.length, () => holeR * (0.8 + rand() * 0.4), ZONES.holes, HOLE_GAP, 4000, guards);
   const holes = [...guards, ...free].map((h) => ({ x: h.x, y: h.y, r: Number(h.r.toFixed(2)) }));
-  if (holes.length < settings.holeCount) notes.push(`Only ${holes.length} of ${settings.holeCount} gobblers fit.`);
-  return { world: { holes, baseR, baseCount: settings.baseCount, bases: { player: [], enemy } }, notes };
+  if (holes.length < board.holeCount) notes.push(`Only ${holes.length} of ${board.holeCount} gobblers fit.`);
+  const world = {
+    holes, baseR, baseCount: board.baseCount, bases: { player: [], enemy },
+    theme: board.theme, speed: SPEEDS[board.tracerSpeed], move: board.gobblerMove, wind: windFor(board.theme, seed), powers: [], powerKinds: board.powerKinds,
+  };
+  return { world, notes };
 }
 
 export const withBases = (world, side, bases) => ({ ...world, bases: { ...world.bases, [side]: bases } });
@@ -217,17 +262,37 @@ export function loser(world) {
 
 export const tipOf = (turn) => turn.points[turn.points.length - 1];
 
+/** Position of gobbler i at a turn time: moving gobblers sway sideways from where they were planted, static ones stay put. */
+export function holeAt(world, h, i, time) {
+  const w = MOVES[world.move] ?? 0;
+  if (!w || !time) return h;
+  const box = ZONES.holes;
+  const phase = (h.phase ?? i * 2.399) + swayOffset(world);
+  const x = h.x + (Math.sin(time * w + phase) - Math.sin(phase)) * MOVE_AMP;
+  return { ...h, x: clamp(x, box.left, box.right) };
+}
+
+/** Seeded sway phase for the current turn: each settled turn shifts it, so gobblers never repeat the same rhythm. */
+export const swayOffset = (world) => {
+  const n = world.sway ?? 0;
+  return n ? rng((Math.imul(n, 0x9e3779b1) ^ 0x7f4a7c15) >>> 0)() * Math.PI * 2 : 0;
+};
+
+/** Gobbler clock of a turn: frozen gobblers stop at the moment the freeze was collected. */
+export const gobblerTime = (turn) => (turn ? turn.frozenAt ?? turn.time ?? 0 : 0);
+
+/** Every gobbler at its position for a turn, or where it was planted between turns. */
+export const holesAt = (world, turn) => world.holes.map((h, i) => holeAt(world, h, i, gobblerTime(turn)));
+
 export function startTurn(world, side, baseIndex) {
   const base = world.bases[side][baseIndex];
   if (!base || !base.alive) throw new Error(`base ${side}[${baseIndex}] is not available`);
   const heading = forwardHeading(side);
   const start = { x: base.x + Math.cos(heading) * base.r, y: base.y + Math.sin(heading) * base.r };
-  return { side, baseIndex, heading, points: [start], travelled: 0, touching: -1, touchTime: 0, inside: false, grace: 0, slipped: 0, phase: 'trace', outcome: null };
-}
-
-function hazardAt(world, p) {
-  if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) return 'edge';
-  return world.holes.some((h) => dist(h, p) <= h.r) ? 'hole' : null;
+  return {
+    side, baseIndex, heading, spin: 0, points: [start], travelled: 0, touching: -1, touchTime: 0, inside: false, grace: 0, slipped: 0,
+    time: 0, taken: [], shield: false, phased: -1, pops: 0, frozenAt: null, twin: null, stubs: [], phase: 'trace', outcome: null,
+  };
 }
 
 /** Index of the opposing live base the point is inside (with HIT_PAD), or -1. */
@@ -240,68 +305,191 @@ export function baseUnder(world, side, p) {
   return best;
 }
 
-/** Advances a tracing turn by dt seconds; steer in [-1, 1] turns toward the traveller's right. The tracer slows inside an enemy base and stays tappable for a short grace after leaving. Passing over bases never scores. */
-export function stepTrace(world, turn, dt, steer) {
-  if (turn.phase !== 'trace') return turn;
-  const fwd = forwardHeading(turn.side);
-  const heading = fwd + clamp(wrapAngle(turn.heading + clamp(steer, -1, 1) * TRACER.turnRate * dt - fwd),
-    -TRACER.maxDeviation, TRACER.maxDeviation);
-  const distance = TRACER.speed * (turn.inside ? TRACER.slowdown : 1) * dt;
-  let remaining = distance;
+const BRANCH_KEYS = ['points', 'heading', 'spin', 'travelled', 'touching', 'touchTime', 'inside', 'grace', 'slipped'];
+const branchOf = (t) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, t[k]]));
+
+function advanceBranch(world, side, shared, b, dt, steer, time0) {
+  const fwd = forwardHeading(side);
+  const want = clamp(steer, -1, 1) * TRACER.turnRate;
+  const base = TRACER.speed * (world.speed ?? 1);
+  const powers = world.powers ?? [];
+  let { heading, spin, travelled, touching, touchTime, inside, grace, slipped } = b;
+  let s = shared;
   const added = [];
-  let tip = tipOf(turn);
-  while (remaining > 1e-9) {
-    const d = Math.min(TRACER.step, remaining);
-    remaining -= d;
-    tip = { x: tip.x + Math.cos(heading) * d, y: tip.y + Math.sin(heading) * d };
+  let tip = b.points[b.points.length - 1];
+  let left = dt;
+  let time = time0 - dt;
+  const done = (hazard) => ({ s, hazard, tip, b: { ...b, heading, spin, points: b.points.concat(added), travelled, touching, touchTime, inside, grace, slipped } });
+  while (left > 1e-12) {
+    const pace = base * (inside ? TRACER.slowdown : 1);
+    const sub = Math.min(TRACER.step / pace, left);
+    left -= sub;
+    time += sub;
+    spin = world.theme === 'ice' ? spin + (want - spin) * Math.min(1, sub * ICE.grip) : want;
+    let dev = wrapAngle(heading + spin * sub - fwd);
+    if (Math.abs(dev) > TRACER.maxDeviation) { dev = Math.sign(dev) * TRACER.maxDeviation; spin = 0; }
+    heading = fwd + dev;
+    const d = pace * sub;
+    tip = { x: tip.x + Math.cos(heading) * d + (world.wind ?? 0) * sub, y: tip.y + Math.sin(heading) * d };
+    travelled += d;
     added.push(tip);
-    const hazard = hazardAt(world, tip);
-    if (hazard) {
-      return { ...turn, heading, points: turn.points.concat(added), travelled: turn.travelled + distance - remaining,
-        touching: -1, touchTime: 0, inside: false, grace: 0, slipped: turn.slipped + (turn.touching >= 0 ? 1 : 0),
-        phase: 'done', outcome: { kind: 'miss', cause: hazard, at: tip } };
+    powers.forEach((p, i) => {
+      if (s.taken.includes(i) || dist(p, tip) > POWER.r + POWER.reach) return;
+      s = { ...s, taken: [...s.taken, i] };
+      if (p.kind === 'shield') s.shield = true;
+      if (p.kind === 'freeze' && s.frozenAt === null) s.frozenAt = time;
+      if (p.kind === 'split') s.split = true;
+    });
+    if (tip.x < 0 || tip.x > W || tip.y < 0 || tip.y > H) {
+      slipped += touching >= 0 ? 1 : 0;
+      touching = -1;
+      return done('edge');
     }
+    const at = s.frozenAt ?? time;
+    const holes = world.holes.map((h, i) => holeAt(world, h, i, at));
+    if (s.phased >= 0 && dist(holes[s.phased], tip) > holes[s.phased].r + HOLE_REACH) s = { ...s, phased: -1 };
+    const hole = holes.findIndex((h, i) => i !== s.phased && dist(h, tip) <= h.r + HOLE_REACH);
+    if (hole >= 0 && s.shield) s = { ...s, shield: false, phased: hole, pops: s.pops + 1 };
+    else if (hole >= 0) {
+      slipped += touching >= 0 ? 1 : 0;
+      touching = -1;
+      return done('hole');
+    }
+    const under = baseUnder(world, side, tip);
+    const lingering = under < 0 && touching >= 0 && grace > sub;
+    const next = under >= 0 ? under : lingering ? touching : -1;
+    if (touching >= 0 && next !== touching && under < 0) slipped += 1;
+    touchTime = next >= 0 && next === touching ? touchTime + sub : next >= 0 ? sub : 0;
+    grace = under >= 0 ? TRACER.grace : lingering ? grace - sub : 0;
+    touching = next;
+    inside = under >= 0;
   }
-  const under = baseUnder(world, turn.side, tip);
-  const lingering = under < 0 && turn.touching >= 0 && turn.grace > dt;
-  const touching = under >= 0 ? under : lingering ? turn.touching : -1;
-  const grace = under >= 0 ? TRACER.grace : lingering ? turn.grace - dt : 0;
-  const slipped = turn.slipped + (turn.touching >= 0 && touching !== turn.touching && under < 0 ? 1 : 0);
-  const touchTime = touching >= 0 && touching === turn.touching ? turn.touchTime + dt : 0;
-  return { ...turn, heading, points: turn.points.concat(added), travelled: turn.travelled + distance, touching, touchTime, inside: under >= 0, grace, slipped };
+  return done(null);
 }
 
-/** Resolves a tap: hits the base the tip is touching (grace included), otherwise the turn ends as a miss. */
+const SPLIT_FORK = 0.32;
+
+/** Advances a tracing turn by dt seconds; steer in [-1, 1] turns toward the traveller's right. Handles ice inertia, wind drift, moving gobblers, power-ups (shield, split, freeze) and the slow, graceful hit window. Passing over bases never scores. */
+export function stepTrace(world, turn, dt, steer) {
+  if (turn.phase !== 'trace') return turn;
+  const time = turn.time + dt;
+  const shared = { taken: turn.taken, shield: turn.shield, phased: turn.phased, pops: turn.pops, frozenAt: turn.frozenAt, split: false };
+  const main = advanceBranch(world, turn.side, shared, branchOf(turn), dt, steer, time);
+  let s = main.s;
+  let twin = turn.twin;
+  let stubs = turn.stubs;
+  if (twin) {
+    const t = advanceBranch(world, turn.side, { ...s, split: false }, twin, dt, steer, time);
+    s = { ...t.s, split: s.split };
+    if (t.hazard) { stubs = [...stubs, t.b.points]; twin = null; } else twin = t.b;
+  }
+  let mainB = main.b;
+  if (s.split && !turn.twin && !twin && !main.hazard) {
+    const fwd = forwardHeading(turn.side);
+    const lean = wrapAngle(mainB.heading - fwd) >= 0 ? 1 : -1;
+    const tip = main.tip;
+    twin = { ...mainB, points: [tip], heading: mainB.heading - lean * SPLIT_FORK, spin: 0, touching: -1, touchTime: 0, inside: false, grace: 0, slipped: 0 };
+    mainB = { ...mainB, heading: fwd + clamp(wrapAngle(mainB.heading - fwd) + lean * SPLIT_FORK, -TRACER.maxDeviation, TRACER.maxDeviation) };
+  }
+  const { split, ...keep } = s;
+  const next = { ...turn, ...keep, time, stubs };
+  if (main.hazard && twin) return { ...next, ...twin, slipped: mainB.slipped, travelled: mainB.travelled, twin: null, stubs: [...stubs, mainB.points] };
+  if (main.hazard) {
+    return { ...next, ...mainB, twin, touching: -1, touchTime: 0, inside: false, grace: 0,
+      phase: 'done', outcome: { kind: 'miss', cause: main.hazard, at: main.tip } };
+  }
+  return { ...next, ...mainB, twin };
+}
+
+/** Enemy bases a tap would hit right now: every tip (main and split twin) touching a live blip bonks it. */
+export const tapTargets = (turn) => [...new Set([turn.touching, turn.twin?.touching ?? -1].filter((i) => i >= 0))];
+
+/** Index of the first enemy base a tap would hit right now, or -1. */
+export const tapTarget = (turn) => tapTargets(turn)[0] ?? -1;
+
+/** Resolves a tap: every tip touching an enemy blip (grace included) bonks it, otherwise the turn ends as a miss. */
 export function tap(world, turn) {
   if (turn.phase !== 'trace') return { world, turn };
-  const at = tipOf(turn);
   const foe = opponent(turn.side);
-  const index = turn.touching;
-  if (index < 0 || !world.bases[foe][index]?.alive) return { world, turn: { ...turn, phase: 'done', outcome: { kind: 'miss', cause: 'tap', at } } };
-  const bases = world.bases[foe].map((b, i) => (i === index ? { ...b, alive: false } : b));
-  return { world: withBases(world, foe, bases), turn: { ...turn, phase: 'done', outcome: { kind: 'hit', index, at } } };
+  const indices = tapTargets(turn).filter((i) => world.bases[foe][i]?.alive);
+  const at = turn.touching < 0 && turn.twin?.touching >= 0 ? tipOf(turn.twin) : tipOf(turn);
+  if (!indices.length) return { world, turn: { ...turn, phase: 'done', outcome: { kind: 'miss', cause: 'tap', at } } };
+  const bases = world.bases[foe].map((b, i) => (indices.includes(i) ? { ...b, alive: false } : b));
+  return { world: withBases(world, foe, bases), turn: { ...turn, phase: 'done', outcome: { kind: 'hit', index: indices[0], indices, at } } };
 }
+
+/** World after a finished turn: power-ups the tracer collected are gone. */
+/** World after a finished turn: collected power-ups are gone and moving gobblers pick a new sway phase. */
+export const settleTurn = (world, turn) => ({ ...world, sway: (world.sway ?? 0) + 1, powers: (world.powers ?? []).filter((_, i) => !turn.taken.includes(i)) });
 
 function steerToward(world, turn, target, aimOffset, eye) {
   const tip = tipOf(turn);
   const desired = Math.atan2(target.y - tip.y, target.x + aimOffset * target.r - tip.x);
   let steer = clamp(wrapAngle(desired - turn.heading) * 3 + eye.wobble * Math.sin(turn.travelled / 23 + eye.wobblePhase), -1, 1);
-  const dir = { x: Math.cos(turn.heading), y: Math.sin(turn.heading) };
-  for (const h of world.holes) {
+  const ice = world.theme === 'ice';
+  if (ice) steer = clamp(steer - (turn.spin / TRACER.turnRate) * 0.6, -1, 1);
+  const ahead = turn.heading + (ice ? turn.spin * 0.35 : 0);
+  const dir = { x: Math.cos(ahead), y: Math.sin(ahead) };
+  const reach = eye.lookahead * (ice ? 1.6 : 1);
+  const now = gobblerTime(turn);
+  const frozen = turn.frozenAt !== null && turn.frozenAt !== undefined;
+  const pace = TRACER.speed * (world.speed ?? 1);
+  for (const [i, h0] of world.holes.entries()) {
+    const here = holeAt(world, h0, i, now);
+    const soon = frozen ? here : holeAt(world, h0, i, now + Math.max(0, (here.x - tip.x) * dir.x + (here.y - tip.y) * dir.y) / pace);
+    const h = soon;
     const rel = { x: h.x - tip.x, y: h.y - tip.y };
     const along = rel.x * dir.x + rel.y * dir.y;
     const across = rel.x * dir.y - rel.y * dir.x;
-    if (along > 0 && along < eye.lookahead && Math.abs(across) < h.r * eye.holeScale + eye.holeMargin) steer = across > 0 ? 1 : -1;
+    if (along > 0 && along < reach && Math.abs(across) < (h.r + HOLE_REACH) * eye.holeScale + eye.holeMargin) steer = across > 0 ? 1 : -1;
   }
   return steer;
 }
 
-function wouldReach(world, side, baseIndex, targetIndex) {
+/** Steering of a flawless player toward a target; with ignoreHoles it ploughs straight on, as with a shield. */
+export const perfectSteer = (world, turn, target, ignoreHoles = false) => steerToward(world, turn, target, 0, ignoreHoles ? { ...PERFECT_EYE, lookahead: 0 } : PERFECT_EYE);
+
+const REACH_VARIANTS = [
+  { aim: 0, eye: PERFECT_EYE },
+  { aim: -0.7, eye: PERFECT_EYE },
+  { aim: 0.7, eye: PERFECT_EYE },
+  { aim: 0, eye: { ...PERFECT_EYE, lookahead: 110, holeMargin: 14 } },
+];
+
+function reachesWith(world, side, baseIndex, targetIndex, variant) {
   let turn = startTurn(world, side, baseIndex);
   const target = world.bases[opponent(side)][targetIndex];
   for (let f = 0; f < 1200 && turn.phase === 'trace'; f++) {
-    turn = stepTrace(world, turn, 1 / 30, steerToward(world, turn, target, 0, PERFECT_EYE));
-    if (turn.touching === targetIndex) return true;
+    turn = stepTrace(world, turn, 1 / 30, steerToward(world, turn, target, variant.aim, variant.eye));
+    if (tapTargets(turn).includes(targetIndex)) return true;
+  }
+  return false;
+}
+
+/** True if a flawless steerer reaches enemy targetIndex from baseIndex under this world's physics, trying a few aim lines and lookaheads so ice momentum and moving gobblers are handled. */
+export function wouldReach(world, side, baseIndex, targetIndex, variants = REACH_VARIANTS.length) {
+  return REACH_VARIANTS.slice(0, variants).some((v) => reachesWith(world, side, baseIndex, targetIndex, v));
+}
+
+/** Exhaustive reachability: breadth-first search over steering sequences (left, straight, right every step seconds), merging near-identical states. True if any sequence touches the target. */
+export function searchReach(world, side, baseIndex, targetIndex, { step = 0.2, limit = 30, grid = 5 } = {}) {
+  let layer = [startTurn(world, side, baseIndex)];
+  for (let k = 0; k < limit && layer.length; k++) {
+    const seen = new Map();
+    for (const turn of layer) {
+      for (const steer of [-1, 0, 1]) {
+        let t = turn;
+        for (let f = 0; f < Math.round(step * 60) && t.phase === 'trace'; f++) {
+          t = stepTrace(world, t, 1 / 60, steer);
+          if (tapTargets(t).includes(targetIndex)) return true;
+        }
+        if (t.phase !== 'trace') continue;
+        const tip = tipOf(t);
+        const key = [Math.round(tip.x / grid), Math.round(tip.y / grid), Math.round(t.heading / 0.08), Math.round(t.spin / 0.4), t.taken.length, t.shield ? 1 : 0, t.twin ? 1 : 0].join(',');
+        if (!seen.has(key)) seen.set(key, t);
+      }
+    }
+    layer = [...seen.values()];
   }
   return false;
 }
@@ -318,7 +506,7 @@ export function planAi(world, side, rand, difficulty = 'medium') {
     [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
   }
   const scouted = pairs.slice(0, level.scout);
-  const [baseIndex, targetIndex] = scouted.find(([b, t]) => wouldReach(world, side, b, t)) ?? scouted[0];
+  const [baseIndex, targetIndex] = scouted.find(([b, t]) => wouldReach(world, side, b, t, level.variants)) ?? scouted[0];
   const fumbleAt = rand() < level.fumble ? 60 + rand() * 240 : null;
   const eye = {
     lookahead: level.lookahead * (0.7 + rand() * 0.6),
@@ -330,12 +518,13 @@ export function planAi(world, side, rand, difficulty = 'medium') {
   return { baseIndex, targetIndex, aimOffset: gaussian(rand) * level.aimSd, reaction: level.reaction * (0.6 + rand() * 0.8), fumbleAt, eye };
 }
 
-/** AI input for one frame: steer toward the target, dodge holes, tap once the tip has been on a base long enough. */
+/** AI input for one frame: steer toward the target, dodge gobblers where they are now, tap once a tip has been on a base long enough. */
 export function aiInput(world, turn, plan) {
   const target = world.bases[opponent(turn.side)][plan.targetIndex];
   const steer = steerToward(world, turn, target, plan.aimOffset, plan.eye);
   const fumble = plan.fumbleAt !== null && turn.travelled >= plan.fumbleAt;
-  return { steer, tap: fumble || (turn.touching >= 0 && turn.touchTime >= plan.reaction) };
+  const touch = turn.touching >= 0 ? turn.touchTime : turn.twin?.touching >= 0 ? turn.twin.touchTime : -1;
+  return { steer, tap: fumble || touch >= plan.reaction };
 }
 
 /** Plays one full AI turn at a fixed frame rate; returns the new world and finished turn. */
@@ -347,25 +536,36 @@ export function playAiTurn(world, side, rand, difficulty, dt = 1 / 60) {
     const cmd = aiInput(w, turn, plan);
     ({ world: w, turn } = cmd.tap ? tap(w, turn) : { world: w, turn: stepTrace(w, turn, dt, cmd.steer) });
   }
-  return { world: w, turn };
+  return { world: settleTurn(w, turn), turn };
 }
 
-export const MATCH = { rounds: 5, toWin: 3 };
+export const ROUND_CHOICES = [3, 5, 7];
 
-export const newMatch = () => ({ wins: { player: 0, enemy: 0 }, history: [], winner: null });
+/** New best-of-N match; the first side to win a majority of rounds takes it. */
+export function newMatch(rounds = 5) {
+  const n = ROUND_CHOICES.includes(rounds) ? rounds : 5;
+  return { wins: { player: 0, enemy: 0 }, history: [], winner: null, rounds: n, toWin: Math.ceil(n / 2) };
+}
 
-/** Records a finished round; the first side to MATCH.toWin round wins takes the best-of-five match. */
+/** Records a finished round; the first side to reach the match's toWin takes the match. */
 export function recordRound(match, winner) {
   if (!SIDES.includes(winner)) throw new Error(`unknown side ${winner}`);
   if (match.winner) return match;
   const wins = { ...match.wins, [winner]: match.wins[winner] + 1 };
-  return { wins, history: [...match.history, winner], winner: wins[winner] >= MATCH.toWin ? winner : null };
+  return { ...match, wins, history: [...match.history, winner], winner: wins[winner] >= match.toWin ? winner : null };
 }
 
 export const roundNumber = (match) => match.history.length + 1;
 
-/** Side that launches first in a round: the player opens odd rounds, the opponent even ones. */
-export const firstSide = (round) => (round % 2 === 1 ? 'player' : 'enemy');
+/** Side that launches first in the next round: a seeded coin opens the match, then the loser of the last round opens. */
+export function openerFor(match, seed) {
+  const last = match.history[match.history.length - 1];
+  if (last) return opponent(last);
+  return rng((seed ^ 0x1b873593) >>> 0)() < 0.5 ? 'player' : 'enemy';
+}
+
+/** Seed for one turn's bot plan, so a resumed turn replays exactly. */
+export const turnSeed = (roundSeedValue, turnCount) => (roundSeedValue ^ Math.imul(turnCount, 0x85ebca6b) ^ 0x9e3779b9) >>> 0;
 
 /** Seed for a given round of a match, derived from the match seed. */
 export const roundSeed = (seed, round) => (seed + Math.imul(round - 1, 0x9e3779b1)) >>> 0;
@@ -383,32 +583,15 @@ export function dailySeed(date) {
   return h >>> 0;
 }
 
-export const DAILY = Object.freeze({ difficulty: 'medium', board: Object.fromEntries(BOARD_KEYS.map((k) => [k, DEFAULT_SETTINGS[k]])) });
-
-/** Total length of a polyline. */
-export const pathLength = (points) => points.reduce((sum, p, i) => (i ? sum + dist(points[i - 1], p) : 0), 0);
-
-/** Prefix of a polyline up to a travelled distance, ending on an interpolated point. */
-export function pathUntil(points, distance) {
-  if (!points.length) return [];
-  const out = [points[0]];
-  let left = Math.max(0, distance);
-  for (let i = 1; i < points.length; i++) {
-    const d = dist(points[i - 1], points[i]);
-    if (d >= left) {
-      if (left > 0) {
-        const k = left / d;
-        out.push({ x: points[i - 1].x + (points[i].x - points[i - 1].x) * k, y: points[i - 1].y + (points[i].y - points[i - 1].y) * k });
-      }
-      return out;
-    }
-    left -= d;
-    out.push(points[i]);
-  }
-  return out;
-}
-
 export const ARM = { distance: 40 };
+export const STEER_RAMP = 0.13;
+
+/** Touch steering ramp: holding a direction builds from 0 to full over STEER_RAMP seconds, so quick taps only nudge. */
+export function rampSteer(ramp, dir, dt) {
+  if (!dir) return { dir: 0, held: 0, steer: 0 };
+  const held = ramp && ramp.dir === dir ? ramp.held + dt : dt;
+  return { dir, held, steer: dir * Math.min(1, held / STEER_RAMP) };
+}
 
 /** True once a tracer may be tapped: it has travelled ARM.distance and its tip has left its own half. */
 export function tapArmed(turn) {
@@ -418,41 +601,74 @@ export function tapArmed(turn) {
   return turn.travelled >= ARM.distance && leftHome;
 }
 
-/** Replaces the gobblers once both teams are planted: guards the straight lanes of both teams, alternating, within the hole budget, then scatters the rest. */
-export function placeGobblers(world, seed, rawSettings = DEFAULT_SETTINGS) {
-  const settings = clampSettings(rawSettings);
+/** Where a straight shot from base b crosses height y, and when: wind drifts it sideways on the way. */
+export function straightCrossing(world, side, b, y) {
+  const pace = TRACER.speed * (world.speed ?? 1);
+  const d = side === 'player' ? b.y - b.r - y : y - (b.y + b.r);
+  return { x: b.x + ((world.wind ?? 0) * d) / pace, t: d / pace };
+}
+
+/** Replaces the gobblers once both teams are planted: guards the straight lanes of both teams where drifted shots cross the bog and swaying gobblers will be at that moment, alternating from a seeded side, then scatters the rest. */
+export function placeGobblers(world, seed, rawBoard = DEFAULT_BOARD) {
+  const board = clampBoard(rawBoard);
   const rand = rng((seed ^ 0x5bd1e995) >>> 0);
   const box = ZONES.holes;
-  const r = settings.holeSize * GUARD_SCALE;
+  const r = board.holeSize * GUARD_SCALE;
+  const w = MOVES[world.move ?? board.gobblerMove] ?? 0;
   const lanes = (side) => {
-    const xs = world.bases[side].map((b) => b.x);
-    for (let i = xs.length - 1; i > 0; i--) {
+    const list = world.bases[side].map((b) => ({ side, b }));
+    for (let i = list.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
-      [xs[i], xs[j]] = [xs[j], xs[i]];
+      [list[i], list[j]] = [list[j], list[i]];
     }
-    return xs;
+    return list;
   };
-  const foe = lanes('enemy');
-  const own = lanes('player');
+  const playerFirst = rand() < 0.5;
+  const [first, second] = playerFirst ? [lanes('player'), lanes('enemy')] : [lanes('enemy'), lanes('player')];
   const order = [];
-  for (let i = 0; i < Math.max(foe.length, own.length); i++) {
-    if (i < foe.length) order.push(foe[i]);
-    if (i < own.length) order.push(own[i]);
+  for (let i = 0; i < Math.max(first.length, second.length); i++) {
+    if (i < first.length) order.push(first[i]);
+    if (i < second.length) order.push(second[i]);
   }
   const guards = [];
-  for (const x of order) {
-    if (guards.length >= settings.holeCount) break;
-    if (guards.some((h) => Math.abs(h.x - x) < 4)) continue;
+  const covered = [];
+  const tricky = w > 0 || (world.theme ?? board.theme) === 'ice';
+  const budget = Math.min(board.holeCount, tricky ? Math.ceil(order.length * GUARD_SHARE) : order.length);
+  for (const { side, b } of order) {
+    if (guards.length >= budget) break;
+    if (covered.some((c) => c.side === side && Math.abs(c.x - b.x) < 4)) continue;
     for (let tries = 0; tries < 400; tries++) {
-      const gr = tries < 200 ? r : settings.holeSize;
-      const c = { x: clamp(x + (rand() - 0.5) * 6, box.left + gr, box.right - gr), y: box.top + gr + rand() * (box.bottom - box.top - 2 * gr), r: gr };
-      if (guards.every((h) => dist(h, c) >= h.r + gr + HOLE_GAP)) { guards.push(c); break; }
+      const gr = tries < 200 ? r : board.holeSize;
+      const y = box.top + gr + rand() * (box.bottom - box.top - 2 * gr);
+      const cross = straightCrossing(world, side, b, y);
+      const phase = guards.length * 2.399 + swayOffset(world);
+      const sway = w ? (Math.sin(cross.t * w + phase) - Math.sin(phase)) * MOVE_AMP : 0;
+      const c = { x: clamp(cross.x - sway + (rand() - 0.5) * 6, box.left + gr, box.right - gr), y, r: gr, side };
+      if (guards.every((h) => dist(h, c) >= h.r + gr + HOLE_GAP)) { guards.push(c); covered.push({ side, x: b.x }); break; }
     }
   }
-  const free = scatter(rand, settings.holeCount - guards.length, () => settings.holeSize * (0.8 + rand() * 0.4), box, HOLE_GAP, 4000, guards);
+  const free = scatter(rand, board.holeCount - guards.length, () => board.holeSize * (0.8 + rand() * 0.4), box, HOLE_GAP, 4000, guards);
   const holes = [...guards, ...free].map((h) => ({ x: h.x, y: h.y, r: Number(h.r.toFixed(2)) }));
-  const notes = holes.length < settings.holeCount ? [`Only ${holes.length} of ${settings.holeCount} gobblers fit.`] : [];
-  return { world: { ...world, holes }, notes };
+  const notes = holes.length < board.holeCount ? [`Only ${holes.length} of ${board.holeCount} gobblers fit.`] : [];
+  return { world: { ...world, holes }, notes, guarded: guards.map((g) => g.side) };
+}
+
+/** Tops the board up to POWER.perRound power-ups of the allowed kinds, at seeded spots in the bog clear of gobbler paths and other power-ups. */
+export function stockPowers(world, seed) {
+  const kinds = world.powerKinds ?? [];
+  const have = world.powers ?? [];
+  if (!kinds.length || have.length >= POWER.perRound) return { ...world, powers: have };
+  const rand = rng((seed ^ 0x2545f491) >>> 0);
+  const box = { left: ZONES.holes.left + POWER.r + 6, right: ZONES.holes.right - POWER.r - 6, top: ZONES.holes.top + POWER.r, bottom: ZONES.holes.bottom - POWER.r };
+  const sway = (MOVES[world.move] ?? 0) > 0 ? MOVE_AMP * 2 : 0;
+  const clear = (p) => world.holes.every((h) => Math.abs(p.y - h.y) >= h.r + POWER.r + POWER.gap || Math.abs(p.x - h.x) >= h.r + POWER.r + POWER.gap + sway)
+    && have.every((o) => dist(o, p) >= 2 * POWER.r + POWER.gap);
+  const powers = [...have];
+  for (let tries = 0; powers.length < POWER.perRound && tries < 400; tries++) {
+    const p = { x: box.left + rand() * (box.right - box.left), y: box.top + rand() * (box.bottom - box.top), kind: kinds[Math.floor(rand() * kinds.length)] };
+    if (clear(p) && powers.every((o) => dist(o, p) >= 2 * POWER.r + POWER.gap)) powers.push({ x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), kind: p.kind });
+  }
+  return { ...world, powers };
 }
 
 /** Adds a finished daily match to the store, keeping only the first scored attempt per date. */
@@ -487,6 +703,22 @@ export function closeDaily(store, date, final = null) {
   const safe = dailyStore(store);
   if (safe[date]?.status !== 'playing') return safe;
   return { ...safe, [date]: final ? { ...final, status: 'done' } : { ...safe[date], result: 'lose', status: 'abandoned' } };
+}
+
+export const DAILY_RUN = Object.freeze({ beatMs: 1500, staleMs: 5000 });
+
+/** What boot should do with a saved in-progress daily run: resume it, leave it to the tab that owns it, expire it from an earlier date, or nothing. */
+export function dailyRunAction(run, { now, me, today }) {
+  if (!run || typeof run !== 'object' || typeof run.date !== 'string' || !run.match) return 'none';
+  if (run.date !== today) return 'expire';
+  if (run.owner !== me && now - (Number(run.beat) || 0) < DAILY_RUN.staleMs) return 'busy';
+  return 'resume';
+}
+
+/** Marks attempts in progress as abandoned, except the date whose run can still be resumed or is owned by another tab. */
+export function settleDailyExcept(store, keepDate) {
+  const safe = dailyStore(store);
+  return Object.fromEntries(Object.entries(safe).map(([d, e]) => [d, e?.status === 'playing' && d !== keepDate ? { ...e, result: 'lose', status: 'abandoned' } : e]));
 }
 
 /** Marks every attempt still in progress as abandoned, for runs cut short by a reload or a closed tab. */

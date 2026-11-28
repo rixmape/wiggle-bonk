@@ -1,19 +1,28 @@
-/** Pure, seeded layout of the playfield scenery: meadow tufts, flowers, pebbles, bog lily pads, ripples and drifting clouds. */
+/** Pure, seeded playfield scenery: theme colours, meadow tufts, flowers, pebbles, bog lily pads, ripples, drifting clouds and wind streaks. */
 import { W, H, ZONES, rng } from './logic.js';
 
-export const TERRAIN = Object.freeze({
-  shore: '#f7e7c4',
-  shoreDeep: '#ecd3a2',
-  meadowFoe: '#ffdde4',
-  meadowFoeDeep: '#ffc4d1',
-  meadowFoeBank: '#f2a3b6',
-  meadowYou: '#cdf6e8',
-  meadowYouDeep: '#a9ecd5',
-  meadowYouBank: '#86d9bd',
-  bog: '#dcd0ff',
-  bogDeep: '#c9b8ff',
-  bogBank: '#ab95f2',
+export const THEME_TERRAIN = Object.freeze({
+  meadow: Object.freeze({
+    shore: '#f7e7c4', shoreDeep: '#ecd3a2',
+    meadowFoe: '#ffdde4', meadowFoeDeep: '#ffc4d1', meadowFoeBank: '#f2a3b6',
+    meadowYou: '#cdf6e8', meadowYouDeep: '#a9ecd5', meadowYouBank: '#86d9bd',
+    bog: '#dcd0ff', bogDeep: '#c9b8ff', bogBank: '#ab95f2',
+  }),
+  ice: Object.freeze({
+    shore: '#eaf3fb', shoreDeep: '#cfe0ef',
+    meadowFoe: '#fde6ee', meadowFoeDeep: '#f7cfdc', meadowFoeBank: '#e7a9bf',
+    meadowYou: '#def7f2', meadowYouDeep: '#bdeee4', meadowYouBank: '#8fd6c7',
+    bog: '#cfe5ff', bogDeep: '#b3d3fb', bogBank: '#86b3ea',
+  }),
+  windy: Object.freeze({
+    shore: '#d6eeff', shoreDeep: '#b9dcf5',
+    meadowFoe: '#ffe4d4', meadowFoeDeep: '#ffcfb5', meadowFoeBank: '#efa98a',
+    meadowYou: '#dcf5dd', meadowYouDeep: '#bfeac2', meadowYouBank: '#8fd09a',
+    bog: '#e4e1f5', bogDeep: '#d0cbee', bogBank: '#a9a2d9',
+  }),
 });
+
+export const TERRAIN = THEME_TERRAIN.meadow;
 
 export const BANDS = Object.freeze({
   enemy: { top: ZONES.enemy.top - 16, bottom: ZONES.enemy.bottom + 14 },
@@ -57,3 +66,10 @@ export function rippleAt(ripple, t) {
 
 /** Horizontal position of a drifting cloud shadow at ambient time t, wrapping across the field. */
 export const cloudX = (cloud, t) => ((((cloud.offset + cloud.speed * t) % (W + 300)) + (W + 300)) % (W + 300)) - 150;
+
+/** Horizontal offset of a wind streak at ambient time t, blowing in the wind's direction and wrapping across the field. */
+export const streakX = (ripple, wind, t) => {
+  const span = W + 120;
+  const x = ripple.x + Math.sign(wind || 1) * t * 70 + ripple.phase * span;
+  return (((x % span) + span) % span) - 60;
+};

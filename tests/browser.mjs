@@ -1,7 +1,10 @@
-/** Headless Chrome checks over CDP: matches, tutorial, settings, placement, tap hit and miss, ghost, daily board, shake, pass-and-play, layout at every viewport. */
+/** Headless Chrome checks over CDP: matches, Back and history, steering, setup rules, themes, power-ups, puzzles, wardrobe, daily board, layout at every viewport. */
 import { launchChrome, sleep } from './cdp.mjs';
-import { fresh, state, snap, setSettings, placeByHand, pickLauncher, steerUntilTouching, toScreen, layoutIssues, setViewport, waitArmed, VIEWPORTS } from './flows.mjs';
-import { createWorld, placeGobblers, dailySeed, dateKey, roundSeed, DAILY } from '../src/logic.js';
+import {
+  fresh, state, snap, setSettings, setSetup, startMode, bonk, centre, placeByHand, pickLauncher, steerUntilTouching, toScreen, layoutIssues, setViewport, waitArmed, VIEWPORTS,
+} from './flows.mjs';
+import { createWorld, placeGobblers, dailySeed, dateKey, roundSeed, playAiTurn, rng, turnSeed } from '../src/logic.js';
+import { setupOption, SETUP_KEYS, dailySetup, boardFor, clampSetup } from '../src/rules.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -9,7 +12,7 @@ import { extname, join, normalize } from 'node:path';
 const base = process.argv[2] ?? 'http://localhost:8080/';
 const seeds = (process.argv[3] ?? '1,2,3').split(',').map(Number);
 const c = await launchChrome();
-const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false };
+const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false, powerUps: false };
 let failed = 0;
 
 async function check(name, fn) {
@@ -25,13 +28,38 @@ const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const waitState = (s, timeout) => c.waitFor(`document.body.dataset.state === ${JSON.stringify(s)}`, timeout);
 const drawn = () => c.evaluate('window.wiggleBonk.drawn()');
 const text = (id) => c.evaluate(`document.getElementById(${JSON.stringify(id)}).textContent`);
-async function readyFor(query, stored) {
+const hidden = (id) => c.evaluate(`document.getElementById(${JSON.stringify(id)}).hidden`);
+const clickBack = () => c.evaluate("(() => { const b = [...document.querySelectorAll('[data-back], #place-back')].find((x) => !x.closest('[hidden]') && !x.hidden); if (!b) return false; b.click(); return true; })()");
+const historyBack = () => c.evaluate('history.back(); true');
+async function readyFor(query, stored, values = {}) {
   await fresh(c, base, query, stored);
-  await c.click('#play-ai');
-  await waitState('place');
+  await startMode(c, 'ai', values);
   await c.click('#shuffle-btn');
   await c.click('#ready-btn');
   await waitState('select');
+}
+async function launchLevel(index, stored = seen, progress = null) {
+  await fresh(c, base, '?seed=1', stored);
+  if (progress) {
+    await c.evaluate(`localStorage.setItem('wiggle-bonk.campaign.v1', ${JSON.stringify(JSON.stringify(progress))}); true`);
+    await c.navigate(`${base}?seed=1`);
+    await waitState('menu');
+  }
+  await c.click('#open-campaign');
+  await waitState('campaign');
+  await c.click(`.level-tile[data-level="${index}"]`);
+  await waitState('select');
+}
+async function holdField(side, ms) {
+  const box = await c.evaluate("(() => { const r = document.getElementById('app').getBoundingClientRect(); return { l: r.left, w: r.width, t: r.top, h: r.height }; })()");
+  const x = side === 'left' ? box.l + box.w * 0.2 : box.l + box.w * 0.8;
+  const y = box.t + box.h * 0.45;
+  await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await sleep(ms);
+  const s = await snap(c);
+  s.glow = await c.evaluate("({ left: !document.getElementById('glow-left').hidden, right: !document.getElementById('glow-right').hidden })");
+  await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  return s;
 }
 
 try {
@@ -45,67 +73,351 @@ try {
       expect(d.state === 'over', `state ${d.state}`);
       const wins = [match.wins.player, match.wins.enemy];
       expect(Math.max(...wins) === 3 && Math.min(...wins) <= 2 && match.history.length === wins[0] + wins[1], `score ${wins}`);
-      expect(await c.evaluate("document.querySelectorAll('#rain i').length") === 36 && !(await c.evaluate("document.getElementById('rain').hidden")), 'confetti rains on the win screen');
-      expect(await c.evaluate("document.getElementById('hud').hidden"), 'hud steps aside for the win screen');
-    expect(await text('over-you-name') === 'Bot A' && await text('over-them-name') === 'Bot B', 'tally sides carry names');
-    const winnerIcon = await c.evaluate("document.querySelector('#over-blip use').getAttribute('href')");
-    expect(winnerIcon === (match.winner === 'player' ? '#blip-mint' : '#blip-melon'), `winner badge ${winnerIcon}`);
-    expect(await c.evaluate("document.getElementById('share-btn').hidden"), 'share only for the daily board');
+      expect(await c.evaluate("document.querySelectorAll('#rain i').length") === 36 && !(await hidden('rain')), 'confetti rains on the win screen');
+      expect(await hidden('hud'), 'hud steps aside for the win screen');
+      expect(await text('over-you-name') === 'Bot A' && await text('over-them-name') === 'Bot B', 'tally sides carry names');
+      expect(await text('over-kicker') === 'Best of 5', await text('over-kicker'));
+      const winnerIcon = await c.evaluate("document.querySelector('#over-blip use').getAttribute('href')");
+      expect(winnerIcon === (match.winner === 'player' ? '#blip-mint' : '#blip-melon'), `winner badge ${winnerIcon}`);
+      expect(await hidden('share-btn'), 'share only for the daily board');
       return `score=${d.score} rounds=${match.history.length}`;
     });
   }
 
-  await check('tutorial on first launch, then calibration offer, then menu', async () => {
-    await fresh(c, base, '?seed=4');
+  await check('first launch shows six tutorial steps then goes straight to the menu while tilt is off', async () => {
+    await fresh(c, base, '?seed=14');
     expect(await state(c) === 'tutorial', `first state ${await state(c)}`);
-    for (let i = 1; i < 5; i++) {
+    for (let i = 1; i < 6; i++) {
       await c.click('#tut-next');
       await c.waitFor(`document.body.dataset.tutorialStep === "${i}"`);
     }
     await c.waitFor('document.getElementById("tut-next").textContent.includes("play")');
     await c.click('#tut-prev');
-    await c.waitFor('document.body.dataset.tutorialStep === "3"');
+    await c.waitFor('document.body.dataset.tutorialStep === "4"');
     await c.click('#tut-next');
     await c.click('#tut-next');
-    await waitState('calibrate');
-    await c.waitFor('document.getElementById("calib-set").textContent === "Got it"', 4000);
-    await c.click('#calib-set');
-    await waitState('menu');
-    await c.navigate(`${base}?seed=4`);
     await waitState('menu');
     await c.click('#open-tutorial');
     await waitState('tutorial');
     expect(await c.evaluate('document.body.dataset.tutorialStep') === '0', 'tutorial restarts at step 1');
-    await c.click('#tut-skip');
+    const copy = await c.evaluate("document.getElementById('carousel').textContent");
+    expect(/Hold a side to steer/.test(copy) && /BONK!/.test(copy) && /Tilt to steer/.test(copy) && /Shield/.test(copy), 'tutorial teaches half-screen steering, BONK, tilt option and power-ups');
+    expect(await text('tut-back') === '◀ Menu' && !(await c.evaluate("document.getElementById('tut-skip')")), 'Back names the menu and there is no duplicate Skip');
+    expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
+    await c.click('#tut-back');
     await waitState('menu');
+    await fresh(c, base, '?seed=14', { tiltSteer: true });
+    for (let i = 0; i < 6; i++) await c.click('#tut-next');
+    await waitState('calibrate');
   });
 
-  await check('settings persist across reloads and garbage storage falls back to defaults', async () => {
-    await fresh(c, base, '?seed=4', seen);
+  await check('settings persist, tilt is off by default and its sensitivity and calibration depend on it', async () => {
+    await fresh(c, base, '?seed=14', seen);
     await c.click('#open-settings');
     await waitState('settings');
-    expect(await c.evaluate("document.getElementById('settings-form').elements.tapGuide.checked"), 'tap guide defaults on');
-    await setSettings(c, { holeCount: 0, baseCount: 3, baseSize: 99, difficulty: 'hard', vibration: false, tiltSensitivity: 1.7, tapGuide: false });
+    const off = await c.evaluate("(() => { const f = document.getElementById('settings-form').elements; return { tilt: f.tiltSteer.checked, sens: f.tiltSensitivity.disabled, why: document.querySelector('[data-why-setting=tiltSensitivity]').textContent, calib: document.getElementById('open-calibrate').hidden, guide: f.tapGuide.checked }; })()");
+    expect(!off.tilt && off.sens && off.calib && off.guide && /Tilt to steer/.test(off.why), JSON.stringify(off));
+    await setSettings(c, { tiltSteer: true, vibration: false, tiltSensitivity: 1.7, tapGuide: false });
+    expect(!(await hidden('open-calibrate')), 'calibrate offered once tilt is on');
     await c.click('#close-settings');
-    await c.navigate(`${base}?seed=4`);
+    await c.navigate(`${base}?seed=14`);
     await waitState('menu');
     const stored = await c.evaluate('JSON.parse(localStorage.getItem("wiggle-bonk.settings.v1"))');
-    expect(stored.holeCount === 0 && stored.baseCount === 3 && stored.baseSize === 34 && stored.difficulty === 'hard' && stored.tiltSensitivity === 1.7 && stored.tapGuide === false, JSON.stringify(stored));
-    expect(await c.evaluate('document.getElementById("diff-chip").textContent') === 'Hard', 'menu chip shows difficulty');
-    await c.click('#open-settings');
-    const form = await c.evaluate('(() => { const f = document.getElementById("settings-form").elements; return [f.holeCount.value, f.baseCount.value, f.difficulty.value, f.vibration.checked, f.tapGuide.checked]; })()');
-    expect(JSON.stringify(form) === JSON.stringify(['0', '3', 'hard', false, false]), `form ${form}`);
+    expect(stored.tiltSteer === true && stored.tiltSensitivity === 1.7 && stored.tapGuide === false && stored.vibration === false, JSON.stringify(stored));
     await c.evaluate('localStorage.setItem("wiggle-bonk.settings.v1", "{not json"); true');
-    await c.navigate(`${base}?seed=4`);
+    await c.navigate(`${base}?seed=14`);
     expect(await state(c) === 'tutorial', 'garbage storage resets to first-run defaults');
+  });
+
+  await check('setup screen: per-mode options, remembered choices, read-only daily, surprise me', async () => {
+    await fresh(c, base, '?seed=14', seen);
+    await c.click('#play-ai');
+    await waitState('setup');
+    expect(await text('setup-title') === 'Play the Bots' && !(await c.evaluate("document.querySelector('[data-opt=difficulty]').hidden")), 'bot brains for bots');
+    await setSetup(c, { difficulty: 'hard', theme: 'ice', rounds: 3, tracerSpeed: 'fast', holeCount: 5 });
+    await c.navigate(`${base}?seed=14`);
+    await waitState('menu');
+    expect(await text('diff-chip') === 'Hard', 'menu chip shows bot brains');
+    await c.click('#play-ai');
+    const kept = await c.evaluate("(() => { const f = document.getElementById('setup-form').elements; return [f.difficulty.value, f.theme.value, f.rounds.value, f.tracerSpeed.value, f.holeCount.value]; })()");
+    expect(JSON.stringify(kept) === JSON.stringify(['hard', 'ice', '3', 'fast', '5']), `remembered ${kept}`);
+    await clickBack();
+    await waitState('menu');
+    await c.click('#play-pvp');
+    await waitState('setup');
+    expect(await text('setup-title') === 'Play with Friend' && await c.evaluate("document.querySelector('[data-opt=difficulty]').hidden"), 'no bot brains with a friend');
+    await clickBack();
+    await c.click('#play-daily');
+    await waitState('setup');
+    const daily = await c.evaluate("(() => ({ lock: document.getElementById('setup-lock').hidden ? '' : document.getElementById('setup-lock').textContent, form: document.getElementById('setup-form').hidden, surprise: document.getElementById('surprise-btn').hidden, summary: document.getElementById('daily-summary').hidden ? '' : document.getElementById('daily-summary').textContent }))()");
+    const want = { meadow: 'Meadow', ice: 'Ice', windy: 'Windy' }[dailySetup(new Date()).theme];
+    expect(/same for everyone/.test(daily.lock) && daily.form && daily.surprise && daily.summary.includes(want) && /Best of 5/.test(daily.summary), JSON.stringify(daily));
+    await clickBack();
+    await c.click('#play-ai');
+    await waitState('setup');
+    const before = JSON.stringify((await snap(c)).setupDraft);
+    let changed = false;
+    for (let i = 0; i < 4 && !changed; i++) { await c.click('#surprise-btn'); changed = JSON.stringify((await snap(c)).setupDraft) !== before; }
+    const mix = (await snap(c)).setupDraft;
+    expect(changed && mix.difficulty === 'hard', 'surprise me mixes things up and keeps bot brains');
+    for (const key of SETUP_KEYS) if (mix[key] === true || (key === 'gobblerMove' && mix[key] !== 'off')) expect(setupOption(key, 'ai', mix).enabled, `surprise offered unavailable ${key}`);
+  });
+
+  await check('setup UI matches the rules table for every enumerated combination and disabled options cannot be reached', async () => {
+    await fresh(c, base, '?seed=14', seen);
+    const bad = [];
+    let combos = 0;
+    for (const mode of ['ai', 'pvp']) {
+      await c.click(`#play-${mode}`);
+      await waitState('setup');
+      const grid = mode === 'daily' ? [{}] : [];
+      if (mode !== 'daily') for (const holeCount of [0, 6]) for (const gobblerMove of ['off', 'fast']) for (const powerUps of [true, false]) for (const freeze of [true, false]) grid.push({ holeCount, gobblerMove, powerUps, freeze });
+      for (const values of grid) {
+        combos++;
+        if (values.holeCount !== undefined) {
+          await setSetup(c, { holeCount: 6, powerUps: true });
+          await setSetup(c, { gobblerMove: values.gobblerMove, freeze: values.freeze });
+          await setSetup(c, { holeCount: values.holeCount, powerUps: values.powerUps });
+        }
+        const s = await snap(c);
+        const ui = await c.evaluate("Object.fromEntries([...document.querySelectorAll('#setup-form [data-opt]')].map((el) => [el.dataset.opt, { hidden: el.hidden, enabled: el.dataset.enabled === 'true', inputs: [...el.querySelectorAll('input')].every((i) => i.disabled !== (el.dataset.enabled === 'true')) }]))");
+        for (const key of SETUP_KEYS) {
+          const want = setupOption(key, mode, s.setupDraft);
+          const got = ui[key];
+          if (got.hidden !== !want.offered || (want.offered && got.enabled !== want.enabled) || !got.inputs) bad.push(`${mode} ${JSON.stringify(values)} ${key}: ui ${JSON.stringify(got)} rules ${JSON.stringify(want)}`);
+          if (want.offered && !want.enabled && !want.locked) {
+            const why = await c.evaluate(`(() => { const w = document.querySelector('[data-why="${key}"]'); return w ? (w.hidden ? null : w.textContent) : 'n/a'; })()`);
+            if (why !== 'n/a' && why !== want.reason) bad.push(`${mode} ${key} reason ${why}`);
+          }
+        }
+        for (const key of ['freeze', 'shield', 'gobblerMove', 'holeSize']) {
+          if (setupOption(key, mode, s.setupDraft).enabled) continue;
+          const draft = JSON.stringify((await snap(c)).setupDraft);
+          await c.evaluate(`(() => { const el = document.querySelector('#setup-form [data-opt="${key}"] input:not(:checked)') || document.querySelector('#setup-form [data-opt="${key}"] input'); el.click(); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+          if (JSON.stringify((await snap(c)).setupDraft) !== draft) bad.push(`${mode} reached disabled ${key}`);
+        }
+      }
+      await clickBack();
+      await waitState('menu');
+    }
+    expect(bad.length === 0, bad.slice(0, 6).join('\n'));
+    await fresh(c, base, '?seed=14', seen);
+    await startMode(c, 'ai', { holeCount: 6, gobblerMove: 'off', powerUps: true, freeze: true, shield: true, split: true });
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    const live = await snap(c);
+    expect(!live.world.powerKinds.includes('freeze') && live.world.powers.every((p) => p.kind !== 'freeze'), `freeze never drops without moving gobblers ${JSON.stringify(live.world.powerKinds)}`);
+    return `${combos} combinations`;
+  });
+
+  await check('Back works on every view and goes to the page before it', async () => {
+    const trail = [];
+    const backTo = async (want, how = clickBack) => { await how(); await waitState(want, 4000); trail.push(want); };
+    await fresh(c, base, '?seed=17', seen);
+    for (const [open, screen] of [['#open-tutorial', 'tutorial'], ['#open-settings', 'settings'], ['#open-campaign', 'campaign'], ['#open-wardrobe', 'wardrobe']]) {
+      await c.click(open);
+      await waitState(screen);
+      await backTo('menu');
+    }
+    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true });
+    await c.click('#open-settings');
+    await c.click('#open-calibrate');
+    await waitState('calibrate');
+    await backTo('settings');
+    await backTo('menu');
+    await c.click('#play-ai');
+    await waitState('setup');
+    await c.click('#start-btn');
+    await waitState('place');
+    await backTo('setup');
+    await c.click('#start-btn');
+    await waitState('place');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await backTo('paused', () => c.press('Escape'));
+    await backTo('select', () => c.click('#resume-btn'));
+    await backTo('paused', () => c.click('#pause-btn'));
+    await backTo('select', () => c.press('Escape'));
+    await fresh(c, base, '?seed=17', { ...seen, holeCount: 0, baseCount: 1 });
+    await startMode(c, 'ai');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await steerUntilTouching(c), 'steered onto the blip');
+    await bonk(c);
+    await waitState('round', 6000);
+    await backTo('paused', () => c.press('Escape'));
+    await backTo('round', () => c.press('Escape'));
+    await fresh(c, base, '?seed=17', seen);
+    await startMode(c, 'pvp');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('handoff');
+    expect((await c.evaluate("document.querySelector('#handoff [data-back]').textContent")).includes('Pause'), 'handoff Back names where it goes');
+    await backTo('paused');
+    await backTo('handoff', () => c.press('Escape'));
+    await c.click('#handoff-go');
+    await waitState('place');
+    await backTo('paused', () => c.click('#place-back'));
+    await sleep(150);
+    const hiddenP1 = await drawn();
+    expect(hiddenP1.bases.player === 0, `player 2 never sees player 1 blips after Back ${JSON.stringify(hiddenP1.bases)} ${await state(c)}`);
+    await fresh(c, base, '?demo&speed=80&seed=2', seen);
+    await c.waitFor('document.body.dataset.result', 240000);
+    await backTo('menu', () => c.press('Escape'));
+    await fresh(c, base, '?seed=17', { ...seen, holeCount: 0, baseCount: 1 });
+    await startMode(c, 'ai', { rounds: 3 });
+    for (let k = 0; k < 40 && (await state(c)) !== 'over'; k++) {
+      await c.waitFor('["select", "round", "over", "place"].includes(document.body.dataset.state)', 30000);
+      const st = await state(c);
+      if (st === 'round') await c.click('#next-round');
+      else if (st === 'place') { await c.click('#shuffle-btn'); await c.click('#ready-btn'); await sleep(100); }
+      else if (st === 'select') {
+        await pickLauncher(c);
+        await waitState('aim');
+        if (await steerUntilTouching(c)) await bonk(c);
+        await c.waitFor('document.body.dataset.state !== "aim"', 15000);
+        await sleep(100);
+      }
+    }
+    await backTo('menu', () => c.press('Escape'));
+    await launchLevel(0);
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await steerUntilTouching(c), 'puzzle 1 blip touched');
+    await bonk(c);
+    await waitState('levelover', 6000);
+    await backTo('campaign', () => c.press('Escape'));
+    await backTo('menu');
+    const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
+    for (const id of ['pause', 'round', 'over', 'levelover']) expect(exits[id].back === 0 && exits[id].buttons >= 2, `${id} uses its own exits, no corner Back: ${JSON.stringify(exits[id])}`);
+    for (const id of ['handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
+    return trail.join(' > ');
+  });
+
+  await check('the browser and Android back gesture follows the same Back rules, and the first Back on the menu leaves the app', async () => {
+    await fresh(c, base, '?seed=17', seen);
+    expect(!(await snap(c)).history, 'the menu leaves history alone so back exits the app');
+    await c.click('#open-settings');
+    await waitState('settings');
+    expect((await snap(c)).history, 'one history entry while away from the menu');
+    await historyBack();
+    await waitState('menu');
+    await c.click('#play-ai');
+    await waitState('setup');
+    await c.click('#start-btn');
+    await waitState('place');
+    await historyBack();
+    await waitState('setup');
+    await c.click('#start-btn');
+    await waitState('place');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await historyBack();
+    await waitState('paused');
+    await historyBack();
+    await waitState('select');
+    await c.click('#pause-btn');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    await sleep(300);
+    expect(await state(c) === 'menu', 'quitting to the menu never bounces');
+    await c.click('#open-wardrobe');
+    await waitState('wardrobe');
+    await historyBack();
+    await waitState('menu');
+    await c.click('#play-ai');
+    await c.click('#start-btn');
+    await waitState('place');
+    await c.evaluate("window.__page = 1; document.getElementById('place-back').click(); history.back(); true");
+    await sleep(500);
+    expect(await state(c) === 'menu' && await c.evaluate('window.__page === 1'), `placement Back then hardware Back is exactly two steps, no double pop: ${await state(c)}`);
+    await c.evaluate("history.back(); true");
+    await c.waitFor('window.__page === undefined', 4000);
+    await waitState('menu');
+    await c.evaluate("window.__page = 2; true");
+    await c.click('#open-settings');
+    await waitState('settings');
+    await c.click('#close-settings');
+    await waitState('menu');
+    await c.evaluate("history.back(); true");
+    await c.waitFor('window.__page === undefined', 4000);
+  });
+
+  await check('hold the left or right half of the field to steer; field presses never end the turn', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 });
+    await pickLauncher(c);
+    await waitState('aim');
+    await c.waitFor("!document.getElementById('steer-hint').hidden", 1000);
+    const h0 = (await snap(c)).turn.heading;
+    const quick = await holdField('left', 40);
+    expect(quick.steer < 0 && quick.steer > -1, `a quick touch only nudges: ${quick.steer}`);
+    const left = await holdField('left', 300);
+    expect(left.state === 'aim' && left.steer === -1 && left.turn.heading < h0 - 0.2, `left half steers left ${JSON.stringify({ s: left.steer, h0, h: left.turn.heading })}`);
+    expect(left.glow.left && !left.glow.right, `the held half lights up ${JSON.stringify(left.glow)}`);
+    await sleep(60);
+    expect((await snap(c)).steer === 0, 'letting go flies straight');
+    const h1 = (await snap(c)).turn.heading;
+    const right = await holdField('right', 300);
+    expect(right.state === 'aim' && right.steer === 1 && right.turn.heading > h1 + 0.2, `right half steers right ${right.steer}`);
+    await sleep(40);
+    expect(await state(c) === 'aim', 'pressing the field never bonks or ends the turn');
+    await sleep(900);
+    expect(await hidden('steer-hint'), 'the halves hint fades after 1.5s');
+    await waitArmed(c);
+    await bonk(c);
+    await c.waitFor('document.body.dataset.outcome === "tap"', 3000);
+  });
+
+  await check('BONK is ignored until armed, then a BONK with nothing under the tip is a miss', async () => {
+    await readyFor('?seed=8', { ...seen, baseCount: 3, holeCount: 0, difficulty: 'easy' });
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await c.evaluate("document.getElementById('bonk-btn').getAttribute('aria-disabled')") === 'true', 'BONK starts unarmed');
+    await bonk(c);
+    await c.press(' ');
+    await sleep(60);
+    let s = await snap(c);
+    expect(s.state === 'aim' && !s.armed, `early bonks ignored: ${s.state}`);
+    await waitArmed(c);
+    s = await snap(c);
+    expect(s.turn.tip.y < 380 && s.turn.travelled >= 40, `armed only past midfield: ${JSON.stringify(s.turn.tip)}`);
+    expect(await text('bonk-btn') === 'BONK!', await text('bonk-btn'));
+    await bonk(c);
+    await c.waitFor('document.body.dataset.outcome === "tap"');
+    expect(await state(c) === 'resolve', 'turn resolves');
+    await sleep(250);
+    const t = await c.evaluate("(() => { const r = document.getElementById('toast').getBoundingClientRect(); return { bottom: r.bottom, bg: getComputedStyle(document.getElementById('toast')).backgroundColor }; })()");
+    const fieldTop = (await toScreen(c, { x: 0, y: 100 })).y;
+    expect(t.bottom <= fieldTop + 2 && !/rgba\(.*, 0\.\d+\)/.test(t.bg), `toast sits in the top margin, opaque: ${JSON.stringify(t)} field top ${fieldTop}`);
+  });
+
+  await check('BONK while the tip touches an enemy blip destroys it, with the tap guide by default', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 });
+    const before = (await snap(c)).world.bases.enemy.filter((b) => b.alive).length;
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await steerUntilTouching(c), 'steered onto an enemy blip');
+    await sleep(40);
+    const guide = { label: await text('bonk-btn'), hot: await c.evaluate("document.getElementById('bonk-btn').classList.contains('hot')"), ...(await drawn()) };
+    expect(guide.label === 'BONK NOW!' && guide.hot && guide.labels === 1 && guide.rings === 1, `tap guide shows by default: ${JSON.stringify({ l: guide.label, labels: guide.labels })}`);
+    await bonk(c);
+    await c.waitFor('document.body.dataset.outcome === "hit"');
+    const after = (await snap(c)).world.bases.enemy.filter((b) => b.alive).length;
+    expect(after === before - 1, `enemy blips ${before} -> ${after}`);
+    return `enemy blips ${before} -> ${after}`;
   });
 
   await check('manual placement: add, remove, reject overlap, ready', async () => {
     await fresh(c, base, '?seed=8', { ...seen, baseCount: 3, holeCount: 0, difficulty: 'easy' });
-    await c.click('#play-ai');
-    await waitState('place');
+    await startMode(c, 'ai');
     expect(await c.evaluate('document.getElementById("ready-btn").disabled'), 'ready disabled before placing');
-    expect((await snap(c)).world.holes.length === 0, 'this board has no gobblers to begin with');
+    expect((await snap(c)).world.holes.length === 0, 'no gobblers while planting');
     await placeByHand(c);
     let s = await snap(c);
     expect(s.place.bases.length === 3, `placed ${s.place.bases.length}`);
@@ -130,56 +442,15 @@ try {
     await waitState('select');
   });
 
-  await check('tap with nothing under the tip is a miss', async () => {
-    await pickLauncher(c);
-    await waitState('aim');
-    await waitArmed(c);
-    await c.tapAt(195, 420);
-    await c.waitFor('document.body.dataset.outcome === "tap"');
-    expect(await state(c) === 'resolve', 'turn resolves');
-    await waitState('ai', 4000);
-    await waitState('select', 20000);
-  });
-
-  await check('the last tracer path comes back as a faint ghost on the next turn', async () => {
-    let s = await snap(c);
-    expect(s.ghost && s.ghost.side === 'player' && s.ghost.length > 20, `ghost ${JSON.stringify(s.ghost)}`);
-    await sleep(80);
-    expect((await drawn()).ghost, 'ghost drawn while picking a launcher');
-    await pickLauncher(c);
-    await waitState('aim');
-    await sleep(200);
-    s = await snap(c);
-    expect(s.ghost && s.turn.travelled > 0 && (await drawn()).ghost, 'ghost replays alongside the live tracer');
-    await c.tapAt(195, 420);
-    await waitState('select', 20000);
-  });
-
-  await check('tap while the tip touches an enemy blip destroys it', async () => {
-    const before = (await snap(c)).world.bases.enemy.filter((b) => b.alive).length;
-    await pickLauncher(c);
-    await waitState('aim');
-    const touching = await steerUntilTouching(c);
-    expect(touching, 'steered onto an enemy blip');
-    await sleep(40);
-    const guide = { prompt: await text('prompt-text'), ...(await drawn()) };
-    expect(guide.prompt === 'TAP NOW!' && guide.labels === 1 && guide.rings === 1, `tap guide shows by default: ${JSON.stringify(guide)}`);
-    await c.tapAt(195, 420);
-    await c.waitFor('document.body.dataset.outcome === "hit"');
-    const after = (await snap(c)).world.bases.enemy.filter((b) => b.alive).length;
-    expect(after === before - 1, `enemy blips ${before} -> ${after}`);
-    return `enemy blips ${before} -> ${after}`;
-  });
-
-  await check('pass-and-play hands off between placements and turns, flipping for player 2', async () => {
-    await fresh(c, base, '?seed=5', seen);
-    await c.click('#play-pvp');
-    await waitState('place');
+  await check('Play with Friend hands off between placements and turns, flipping for player 2', async () => {
+    await fresh(c, base, '?seed=17', seen);
+    expect(await text('play-pvp') === 'Play with Friend', await text('play-pvp'));
+    await startMode(c, 'pvp');
     expect((await snap(c)).world.bases.enemy.length === 0, 'player 2 places by hand');
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('handoff');
-    expect((await c.evaluate('document.getElementById("handoff-title").textContent')).includes('Player 2'), 'handoff names player 2');
+    expect((await text('handoff-title')).includes('Player 2'), 'handoff names player 2');
     await c.click('#handoff-go');
     await waitState('place');
     let s = await snap(c);
@@ -205,24 +476,27 @@ try {
     await waitArmed(c);
     await c.press(' ');
     await waitState('handoff', 4000);
-    expect((await c.evaluate('document.getElementById("handoff-title").textContent')).includes('Player 2'), 'turn handoff names player 2');
     await c.click('#handoff-go');
     await waitState('select');
     s = await snap(c);
     expect(s.flip && s.turnSide === 'enemy', 'player 2 turn is flipped');
     await pickLauncher(c);
     await waitState('aim');
-    s = await snap(c);
-    expect(s.turn.side === 'enemy', 'player 2 launched their own tracer');
+    const h0 = (await snap(c)).turn.heading;
+    const held = await holdField('right', 300);
+    expect(held.turn.side === 'enemy' && held.steer === 1 && held.turn.heading > h0 + 0.2, `player 2 holding their right half steers to their right ${h0} -> ${held.turn.heading}`);
+    const tipScreen = await toScreen(c, held.turn.tip);
+    await sleep(300);
+    const later = await toScreen(c, (await snap(c)).turn.tip);
+    expect(later.x > tipScreen.x, 'and the line bends right on their flipped screen');
   });
 
   await check('hiding the page pauses the game', async () => {
     await fresh(c, base, '?seed=6', seen);
-    await c.click('#play-ai');
-    await waitState('place');
+    await startMode(c, 'ai');
     await c.evaluate("Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); true");
     await waitState('paused');
-    await c.evaluate("delete document.hidden; true");
+    await c.evaluate('delete document.hidden; true');
     await c.click('#resume-btn');
     await waitState('place');
   });
@@ -230,56 +504,62 @@ try {
   await check('toasts leave on a timer under reduced motion', async () => {
     await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     try {
-      await fresh(c, base, '?seed=12', { ...seen, holeCount: 0 });
-      await c.click('#play-ai');
-      await waitState('place');
-      await c.click('#shuffle-btn');
-      await c.click('#ready-btn');
-      await waitState('select');
+      await readyFor('?seed=23', { ...seen, holeCount: 0 });
       await pickLauncher(c);
       await waitState('aim');
       await waitArmed(c);
-      await c.tapAt(195, 420);
+      await bonk(c);
       await c.waitFor("document.getElementById('toast').classList.contains('show')", 2000);
       await sleep(400);
       expect(await c.evaluate("getComputedStyle(document.getElementById('toast')).opacity") === '1', 'toast visible');
       await sleep(2000);
-      const after = await c.evaluate("(() => { const t = document.getElementById('toast'); return { show: t.classList.contains('show'), opacity: getComputedStyle(t).opacity, transform: getComputedStyle(t).transform }; })()");
+      const after = await c.evaluate("(() => { const t = document.getElementById('toast'); return { show: t.classList.contains('show'), opacity: getComputedStyle(t).opacity }; })()");
       expect(!after.show && after.opacity === '0', `toast still showing: ${JSON.stringify(after)}`);
     } finally {
       await c.send('Emulation.setEmulatedMedia', { features: [] });
     }
   });
 
-  await check('touch device without tilt steers with hold pads and copy never mentions keys', async () => {
+  await check('touch: copy never mentions keys, field halves steer, a second finger BONKs while steering', async () => {
     await c.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     c.input.touch = true;
     try {
-      await fresh(c, base, '?seed=9', { ...seen, holeCount: 0 });
+      await readyFor('?seed=13', { ...seen, holeCount: 0 });
       expect(await c.evaluate("document.body.classList.contains('touch')"), 'touch device detected');
-      expect(await c.evaluate("getComputedStyle(document.querySelector('.hint')).display") === 'none', 'keyboard hint hidden on touch');
-      await c.click('#play-ai');
-      await waitState('place');
-      await c.click('#shuffle-btn');
-      await c.click('#ready-btn');
-      await waitState('select');
-      const selectCopy = await c.evaluate("document.getElementById('prompt-text').textContent");
-      expect(/pads/.test(selectCopy) && !/←|→|Space|key/i.test(selectCopy), `pads explained before launch: ${selectCopy}`);
+      const selectCopy = await text('prompt-text');
+      expect(!/←|→|Space|key/i.test(selectCopy), `select copy: ${selectCopy}`);
       await pickLauncher(c);
       await waitState('aim');
-      const copy = await c.evaluate("document.getElementById('prompt-text').textContent + ' ' + document.getElementById('toast').textContent");
-      expect(!/←|→|Space|key/i.test(copy), `touch copy: ${copy}`);
-      expect(await c.evaluate("!document.getElementById('pad-right').hidden && !document.getElementById('pad-left').hidden"), 'pads visible');
-      const pad = await c.evaluate("(() => { const r = document.getElementById('pad-right').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+      expect(await text('bonk-btn') === 'Hold a side to steer', await text('bonk-btn'));
+      expect(!(await hidden('bonk-btn')) && !(await c.evaluate("document.querySelector('.pad')")), 'BONK visible, no corner pads');
+      const right = await c.evaluate("(() => { const r = document.getElementById('app').getBoundingClientRect(); return { x: r.left + r.width * 0.85, y: r.top + r.height * 0.45 }; })()");
       const h0 = (await snap(c)).turn.heading;
-      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x, y: pad.y, id: 1 }] });
-      await sleep(350);
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: right.x, y: right.y, id: 1 }] });
+      await sleep(300);
       const s = await snap(c);
-      expect(s.state === 'aim', `holding a pad never taps: ${s.state}`);
-      expect(s.turn.heading > h0 + 0.2, `pad steers right: ${h0} -> ${s.turn.heading}`);
+      expect(s.state === 'aim' && s.turn.heading > h0 + 0.2, `right half steers right: ${h0} -> ${s.turn.heading}`);
       await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      if (await state(c) === 'aim') await c.tapAt(195, 420);
+      const box = await c.evaluate("(() => { const r = document.getElementById('app').getBoundingClientRect(); return { x: r.left + r.width * 0.15, y: r.top + r.height * 0.45 }; })()");
+      const h1 = (await snap(c)).turn.heading;
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y, id: 2 }] });
+      await sleep(250);
+      const t = await snap(c);
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(t.state === 'aim' && t.steer === -1 && t.turn.heading < h1 - 0.15, `left half steers left by touch ${t.steer}`);
+      const copy = await c.evaluate("document.getElementById('bonk-btn').textContent + ' ' + document.getElementById('prompt-text').textContent");
+      expect(!/←|→|Space|key/i.test(copy), `touch copy: ${copy}`);
+      if (await state(c) === 'aim') { await waitArmed(c); await bonk(c); }
       await waitState('resolve', 3000);
+      await readyFor('?seed=13', { ...seen, holeCount: 0 });
+      await pickLauncher(c);
+      await waitState('aim');
+      expect(await steerUntilTouching(c), 'steered onto an enemy blip');
+      const bonkAt = await centre(c, '#bonk-btn');
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y, id: 1 }] });
+      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y, id: 1 }, { x: bonkAt.x, y: bonkAt.y, id: 2 }] });
+      await sleep(60);
+      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await c.waitFor('document.body.dataset.outcome === "hit"', 2000);
     } finally {
       c.input.touch = false;
       await c.send('Emulation.setTouchEmulationEnabled', { enabled: false });
@@ -288,8 +568,7 @@ try {
 
   await check('gobblers hide while blips are planted and return for play', async () => {
     await fresh(c, base, '?seed=8', seen);
-    await c.click('#play-ai');
-    await waitState('place');
+    await startMode(c, 'ai');
     await sleep(80);
     expect((await snap(c)).world.holes.length === 0 && (await drawn()).holes === 0, 'no gobblers exist or draw while placing');
     await c.click('#shuffle-btn');
@@ -304,63 +583,54 @@ try {
     }
   });
 
-  await check('turning the tap guide off hides TAP stickers, rings and the TAP NOW prompt', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0, tapGuide: false });
+  await check('turning the tap guide off hides TAP stickers, rings and the BONK NOW pulse', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0, tapGuide: false });
     await pickLauncher(c);
     await waitState('aim');
     expect(await steerUntilTouching(c), 'steered onto an enemy blip');
     await sleep(40);
-    const g = { prompt: await text('prompt-text'), hot: await c.evaluate("document.getElementById('prompt').classList.contains('hot')"), ...(await drawn()) };
-    expect(g.prompt !== 'TAP NOW!' && !g.hot && g.labels === 0 && g.rings === 0, JSON.stringify(g));
-    await c.tapAt(195, 420);
+    const g = { label: await text('bonk-btn'), hot: await c.evaluate("document.getElementById('bonk-btn').classList.contains('hot')"), ...(await drawn()) };
+    expect(g.label === 'BONK!' && !g.hot && g.labels === 0 && g.rings === 0, JSON.stringify({ l: g.label, hot: g.hot, labels: g.labels }));
+    await bonk(c);
     await c.waitFor('document.body.dataset.outcome === "hit"');
   });
 
-  await check('a hit shakes the screen lightly and buzzes', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0, vibration: true });
-    await c.evaluate('window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true');
-    await pickLauncher(c);
-    await waitState('aim');
-    expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-    await c.tapAt(195, 420);
-    await c.waitFor('document.body.dataset.outcome === "hit"');
-    await sleep(30);
-    const s = await snap(c);
-    const d = await drawn();
-    const buzz = await c.evaluate('window.__buzz');
-    expect(s.shakePeak === 1 && (d.shake.x !== 0 || d.shake.y !== 0) && Math.abs(d.shake.x) <= 5, `shake ${JSON.stringify(d.shake)}`);
-    expect(buzz.some((p) => JSON.stringify(p) === '[40,30,90]'), `haptic ${JSON.stringify(buzz)}`);
-  });
-
-  await check('reduced motion turns the shake and ambient motion off but keeps the haptic', async () => {
-    await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    try {
-      await readyFor('?seed=3', { ...seen, holeCount: 0, vibration: true });
+  await check('a hit shakes the screen lightly and buzzes; reduced motion keeps only the buzz', async () => {
+    for (const reduce of [false, true]) {
+      await c.send('Emulation.setEmulatedMedia', { features: reduce ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [] });
+      await readyFor('?seed=13', { ...seen, holeCount: 0, vibration: true });
       await c.evaluate('window.__buzz = []; navigator.vibrate = (p) => { window.__buzz.push(p); return true; }; true');
       await pickLauncher(c);
       await waitState('aim');
       expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-      await c.tapAt(195, 420);
+      await bonk(c);
       await c.waitFor('document.body.dataset.outcome === "hit"');
       await sleep(30);
+      const s = await snap(c);
       const d = await drawn();
-      expect((await snap(c)).shakePeak === 0 && d.shake.x === 0 && d.shake.y === 0, `shake ${JSON.stringify(d.shake)}`);
-      expect((await c.evaluate('window.__buzz')).length > 0, 'haptic still fires');
-    } finally {
-      await c.send('Emulation.setEmulatedMedia', { features: [] });
+      const buzz = await c.evaluate('window.__buzz');
+      if (reduce) expect(s.shakePeak === 0 && d.shake.x === 0 && d.shake.y === 0, `no shake ${JSON.stringify(d.shake)}`);
+      else expect(s.shakePeak === 1 && (d.shake.x !== 0 || d.shake.y !== 0) && Math.abs(d.shake.x) <= 5, `shake ${JSON.stringify(d.shake)}`);
+      expect(buzz.some((p) => JSON.stringify(p) === '[40,30,90]'), `haptic ${JSON.stringify(buzz)}`);
     }
+    await c.send('Emulation.setEmulatedMedia', { features: [] });
   });
 
-  await check('winning a round shows the tally, then the next round starts with the bots launching first', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0, baseCount: 1 });
+  await check('best of 3: round sheet, pips and the bots opening round 2', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0, baseCount: 1 }, { rounds: 3 });
+    expect(await c.evaluate("document.querySelectorAll('#pips-you i').length") === 2, 'two pips for best of 3');
     await pickLauncher(c);
     await waitState('aim');
     expect(await steerUntilTouching(c), 'steered onto the only enemy blip');
-    await c.tapAt(195, 420);
+    await bonk(c);
     await waitState('round', 6000);
     expect(await text('round-you') === '1' && await text('round-them') === '0', 'tally 1 : 0');
-    expect((await text('round-kicker')).includes('Round 1 of 5'), await text('round-kicker'));
-    expect(await c.evaluate("document.getElementById('hud').hidden"), 'hud hidden behind the round sheet');
+    expect((await text('round-kicker')) === 'Round 1 of 3', await text('round-kicker'));
+    expect(/First to 2/.test(await text('round-text')), await text('round-text'));
+    await sleep(700);
+    const tally = await c.evaluate("(() => { const icon = document.querySelector('#round .tally-side svg').getBoundingClientRect(); const name = document.getElementById('round-you-name').getBoundingClientRect(); const digit = document.getElementById('round-you').getBoundingClientRect(); return { icon: icon.height, inline: Math.abs((name.top + name.bottom) / 2 - (digit.top + digit.bottom) / 2) }; })()");
+    expect(tally.icon >= 40 && tally.inline < 8, `tally icons 40px and names inline: ${JSON.stringify(tally)}`);
+    expect(await hidden('hud'), 'hud hidden behind the round sheet');
     await c.click('#next-round');
     await waitState('place');
     const s = await snap(c);
@@ -382,30 +652,198 @@ try {
     expect(s.match.history.length === 0 && s.match.winner === null && !(await c.evaluate('document.body.dataset.result')), `fresh match ${JSON.stringify(s.match)}`);
   });
 
-  await check('the daily board is the same seeded layout for everyone today, whatever their settings', async () => {
+  await check('themes change the board: ice slides, windy blows with visible streaks', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 }, { theme: 'ice' });
+    await sleep(80);
+    expect((await snap(c)).world.theme === 'ice' && (await drawn()).theme === 'ice', 'ice board');
+    await pickLauncher(c);
+    await waitState('aim');
+    const held = await holdField('right', 400);
+    await sleep(250);
+    const later = await snap(c);
+    expect(later.turn.heading > held.turn.heading + 0.03, `the line keeps turning on ice ${held.turn.heading} -> ${later.turn.heading}`);
+    await readyFor('?seed=13', { ...seen, holeCount: 0 }, { theme: 'windy' });
+    await sleep(120);
+    const w = await snap(c);
+    const d = await drawn();
+    expect(w.world.theme === 'windy' && Math.abs(w.world.wind) > 0 && d.streaks > 0, `windy board ${w.world.wind} streaks ${d.streaks}`);
+    await pickLauncher(c);
+    await waitState('aim');
+    const t0 = (await snap(c)).turn.tip;
+    await sleep(700);
+    const t1 = (await snap(c)).turn;
+    expect(Math.sign(t1.tip.x - t0.x) === Math.sign(w.world.wind) && Math.abs(t1.tip.x - t0.x) > 4, `wind drift ${t0.x} -> ${t1.tip.x}`);
+  });
+
+  await check('moving gobblers wander during a turn and stay put between turns', async () => {
+    await readyFor('?seed=14', { ...seen, holeCount: 6 }, { gobblerMove: 'fast' });
+    await sleep(80);
+    const still = (await drawn()).holePositions;
+    expect(JSON.stringify(still) === JSON.stringify((await snap(c)).world.holes.map((h) => ({ x: h.x, y: h.y, r: h.r }))), 'planted spots while choosing a launcher');
+    await pickLauncher(c);
+    await waitState('aim');
+    await sleep(500);
+    const moving = (await drawn()).holePositions;
+    expect(moving.some((h, i) => Math.abs(h.x - still[i].x) > 2), 'gobblers moved once the line launched');
+  });
+
+  await check('power-ups: shield saves the line, split forks it, freeze stops the wanderers', async () => {
+    await launchLevel(4, seen, { stars: [1, 1, 1, 1] });
+    await sleep(100);
+    let s = await snap(c);
+    expect(s.world.powers[0].kind === 'shield' && (await drawn()).powers.includes('shield'), 'shield bubble drawn');
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.player[0])));
+    await waitState('aim');
+    await c.waitFor('window.wiggleBonk.snapshot().turn && window.wiggleBonk.snapshot().turn.shield', 3000);
+    expect((await drawn()).shields >= 1, 'shield bubble around the tip');
+    await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.state !== "aim" || (s.turn && !s.turn.shield); })()', 5000);
+    await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.state !== "aim" || s.turn.tip.y < 340; })()', 5000);
+    s = await snap(c);
+    expect(s.state === 'aim' && s.turn.tip.y < 360, `survived the gobbler wall ${s.state} ${JSON.stringify(s.turn?.tip)}`);
+    await launchLevel(6, seen, { stars: Array(6).fill(1) });
+    s = await snap(c);
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.player[0])));
+    await c.waitFor('window.wiggleBonk.snapshot().turn && window.wiggleBonk.snapshot().turn.twin', 3000);
+    await sleep(60);
+    expect((await drawn()).branches === 2, 'two branches drawn');
+    await launchLevel(9, seen, { stars: Array(9).fill(1) });
+    s = await snap(c);
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.player[0])));
+    await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.state !== "aim" || (s.turn && s.turn.frozen); })()', 4000);
+    const f0 = (await drawn()).holePositions;
+    await sleep(300);
+    const d = await drawn();
+    expect((await snap(c)).turn?.frozen && d.frozen && JSON.stringify(d.holePositions) === JSON.stringify(f0), 'frozen gobblers stop and turn icy');
+  });
+
+  await check('puzzles: stars, saved progress and unlocking in order', async () => {
+    await launchLevel(0);
+    expect(await text('score-you-name') === 'Shots' && await text('score-you') === '4', 'shots left in the HUD');
+    const icons = await c.evaluate("(() => { const t = getComputedStyle(document.querySelector('.score-them .dot')); const y = getComputedStyle(document.querySelector('.score-you .dot')); return { target: t.backgroundImage, star: y.clipPath, bg: y.backgroundColor }; })()");
+    expect(/radial/.test(icons.target) && /polygon/.test(icons.star) && !/31, 214, 168/.test(icons.bg), `neutral counters, not team dots: ${JSON.stringify(icons)}`);
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await steerUntilTouching(c), 'touching the blip');
+    await bonk(c);
+    await waitState('levelover', 6000);
+    expect(await c.evaluate("document.querySelectorAll('#level-stars i.on').length") === 3, '3 stars at par');
+    expect(!(await hidden('level-next')), 'next puzzle offered');
+    const progress = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.campaign.v1'))");
+    expect(progress.stars[0] === 3, JSON.stringify(progress));
+    await c.click('#level-list');
+    await waitState('campaign');
+    const tiles = await c.evaluate("[...document.querySelectorAll('.level-tile')].map((t) => t.getAttribute('aria-disabled'))");
+    expect(tiles[0] === 'false' && tiles[1] === 'false' && tiles.slice(2).every((x) => x === 'true'), `unlock order ${tiles}`);
+    expect(/3 of 36/.test(await text('campaign-stars')), await text('campaign-stars'));
+    await c.click('.level-tile[data-level="5"]');
+    await sleep(150);
+    expect(await state(c) === 'campaign' && /Clear puzzle 5 first/.test(await text('toast')), `locked puzzle explains itself: ${await text('toast')}`);
+  });
+
+  await check('wardrobe: locked outfits explain themselves, unlocked ones are worn in play without changing team shapes', async () => {
+    await fresh(c, base, '?seed=13', { ...seen, holeCount: 0 });
+    await c.click('#open-wardrobe');
+    await waitState('wardrobe');
+    await c.click('.outfit-card[data-outfit="bowtie"]');
+    await sleep(100);
+    expect(/Win 1 match/.test(await text('toast')), await text('toast'));
+    const card = await c.evaluate("(() => { const c = document.querySelector('.outfit-card[data-outfit=bowtie]'); const heights = [...document.querySelectorAll('.outfit-card')].map((x) => Math.round(x.getBoundingClientRect().height)); return { status: c.querySelector('.outfit-status').textContent, pill: c.querySelector('.outfit-progress').textContent, heights: new Set(heights).size }; })()");
+    expect(card.status === 'Win 1 vs bots' && card.pill === '0 / 1 wins' && card.heights === 1, JSON.stringify(card));
+    await setViewport(c, { width: 360, height: 640 });
+    const fold = await c.evaluate("(() => { const cards = [...document.querySelectorAll('.outfit-card')]; const sub = document.getElementById('wardrobe-sub').getBoundingClientRect(); return { sub: sub.height, row2: cards[3].getBoundingClientRect().bottom, vh: innerHeight, preview: cards[0].querySelector('canvas').getBoundingClientRect().width }; })()");
+    await setViewport(c, { width: 390, height: 844 });
+    expect(fold.sub < 34 && fold.row2 <= fold.vh && fold.preview >= 96, `wardrobe fits a locked row above the fold at 360x640: ${JSON.stringify(fold)}`);
+    expect((JSON.parse(await c.evaluate("localStorage.getItem('wiggle-bonk.settings.v1')")).outfit ?? 'none') === 'none', 'locked outfit not worn');
+    await c.evaluate("localStorage.setItem('wiggle-bonk.stats.v1', JSON.stringify({ wins: 1 })); true");
+    await clickBack();
+    await c.click('#open-wardrobe');
+    await waitState('wardrobe');
+    await c.click('.outfit-card[data-outfit="bowtie"]');
+    expect(await c.evaluate("document.querySelector('.outfit-card[data-outfit=bowtie]').getAttribute('aria-pressed')") === 'true', 'bow tie worn');
+    await c.navigate(`${base}?seed=13`);
+    await waitState('menu');
+    await startMode(c, 'ai');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await sleep(80);
+    const d = await drawn();
+    expect(d.outfits === d.bases.player && d.shapes.player === 'round' && d.shapes.enemy === 'square', `outfits ${d.outfits} on ${d.bases.player} blips, shapes ${JSON.stringify(d.shapes)}`);
+  });
+
+  await check('the daily board is the same seeded layout for everyone today, whatever their setup', async () => {
     await fresh(c, base, '', { ...seen, holeCount: 0, baseCount: 8 });
     expect(/^[A-Z][a-z]{2} \d{1,2}$/.test(await text('daily-chip')), `chip ${await text('daily-chip')}`);
-    await c.click('#play-daily');
-    await waitState('place');
+    await startMode(c, 'daily');
     const s = await snap(c);
+    const fixed = boardFor(dailySetup(new Date()));
     const seed = roundSeed(dailySeed(new Date()), 1);
-    const expected = createWorld(seed, DAILY.board).world;
+    const expected = createWorld(seed, fixed).world;
     expect(JSON.stringify(s.world.bases.enemy) === JSON.stringify(expected.bases.enemy), 'bot blips match the UTC date seed');
-    expect(s.daily === dateKey(new Date()) && s.mode === 'daily', `daily ${s.daily}`);
-    const tag = await c.evaluate("(() => { const t = document.querySelector('#place-text .daily-tag'); return t && { text: t.textContent, transform: getComputedStyle(t).transform, toast: document.getElementById('toast').classList.contains('show') }; })()");
-    expect(tag && /^[A-Z][a-z]{2} \d{1,2}$/.test(tag.text) && tag.transform === 'none' && !tag.toast, `date sits in the hint pill, no toast: ${JSON.stringify(tag)}`);
+    expect(s.daily === dateKey(new Date()) && s.mode === 'daily' && s.world.theme === fixed.theme, `daily ${s.daily}`);
+    const tag = await c.evaluate("(() => { const t = document.querySelector('#place-text .daily-tag'); return t && { text: t.textContent, transform: getComputedStyle(t).transform }; })()");
+    expect(tag && /^[A-Z][a-z]{2} \d{1,2}$/.test(tag.text) && tag.transform === 'none', `date sits in the hint pill: ${JSON.stringify(tag)}`);
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('select');
     const played = await snap(c);
-    const holes = placeGobblers({ ...expected, bases: played.world.bases }, seed, DAILY.board).world.holes;
+    const holes = placeGobblers({ ...expected, bases: played.world.bases }, seed, fixed).world.holes;
     expect(JSON.stringify(played.world.holes) === JSON.stringify(holes), 'gobblers follow the date seed and the planted lanes');
     expect(await c.evaluate("Boolean(document.querySelector('#prompt-text .daily-tag'))"), 'date in the prompt pill during play');
+    await c.press('Escape');
+    await c.click('#quit-btn');
+    await waitState('menu');
     await c.navigate(`${base}?seed=99`);
     await waitState('menu');
-    await c.click('#play-daily');
+    await startMode(c, 'daily');
+    expect(JSON.stringify((await snap(c)).world.bases.enemy) === JSON.stringify(s.world.bases.enemy), 'replaying gives the same board');
+    expect(clampSetup(dailySetup(new Date())).difficulty === 'medium', 'medium bots');
+  });
+
+  await check('daily runs count from the first Ready: quitting is a scored loss, backing out before that is free, replays are practice', async () => {
+    const today = dateKey(new Date());
+    const store = () => c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1') || '{}')");
+    await fresh(c, base, '', seen);
+    await startMode(c, 'daily');
+    await c.click('#place-back');
+    await waitState('setup');
+    expect(!(await store())[today], 'backing out of the first placement records nothing');
+    await c.click('#start-btn');
     await waitState('place');
-    expect(JSON.stringify((await snap(c)).world) === JSON.stringify(s.world), 'replaying gives the same board');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    let st = await store();
+    expect(st[today]?.status === 'playing', `attempt marked on Ready ${JSON.stringify(st)}`);
+    await c.click('#pause-btn');
+    expect(await hidden('restart-btn'), 'no Start over on the daily board');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    st = await store();
+    expect(st[today].status === 'abandoned' && st[today].result === 'lose', `quitting abandons ${JSON.stringify(st)}`);
+    expect(await text('daily-chip') === 'Lost 0-0', `chip ${await text('daily-chip')}`);
+    const before = JSON.stringify(st);
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await c.press('Escape');
+    await waitState('paused');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    expect(JSON.stringify(await store()) === before, 'practice runs never touch the scored entry');
+    await c.evaluate("localStorage.removeItem('wiggle-bonk.daily.v1'); true");
+    await c.navigate(base);
+    await waitState('menu');
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await c.press('Escape');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    st = await store();
+    expect(st[today].status === 'abandoned', `quitting abandons ${JSON.stringify(st)}`);
   });
 
   await check('a scored daily attempt shows on the menu chip', async () => {
@@ -417,31 +855,56 @@ try {
     expect(await text('daily-chip') === 'Won 3-1', `chip ${await text('daily-chip')}`);
   });
 
-  await check('legacy saved settings carry over to the new name', async () => {
+  await check('legacy saved settings carry over to the new name and seed the bot setup', async () => {
     await c.navigate(base);
-    await c.evaluate(`localStorage.clear(); localStorage.setItem('tracer.settings.v2', JSON.stringify({ tutorialSeen: true, calibrated: true, difficulty: 'hard', sound: false })); true`);
+    await c.evaluate(`localStorage.clear(); localStorage.setItem('tracer.settings.v2', JSON.stringify({ tutorialSeen: true, calibrated: true, difficulty: 'hard', sound: false, holeCount: 3 })); true`);
     await c.navigate(base);
     await waitState('menu');
     expect(await text('diff-chip') === 'Hard', 'difficulty carried over');
+    await c.click('#play-ai');
+    expect(await c.evaluate("document.getElementById('setup-form').elements.holeCount.value") === '3', 'board carried over');
   });
 
   await check('portrait container on desktop: centered, 9:19.5 to 9:16, field inside', async () => {
     try {
       await setViewport(c, { width: 1280, height: 800, mobile: false });
-      await fresh(c, base, '?seed=7', seen);
+      await fresh(c, base, '?seed=18', seen);
       const box = await c.evaluate("(() => { const r = document.getElementById('app').getBoundingClientRect(); const g = document.getElementById('game').getBoundingClientRect(); const a = document.getElementById('app'); return { l: r.left, r: innerWidth - r.right, w: r.width, h: r.height, cw: a.clientWidth, ch: a.clientHeight, gw: g.width, gh: g.height }; })()");
       const ratio = box.w / box.h;
       expect(ratio >= 9 / 19.5 - 0.01 && ratio <= 9 / 16 + 0.01, `ratio ${ratio}`);
       expect(Math.abs(box.l - box.r) < 2, `centered ${box.l} vs ${box.r}`);
       expect(Math.abs(box.gw - box.cw) < 1 && Math.abs(box.gh - box.ch) < 1, `canvas fills the inside of the frame ${JSON.stringify(box)}`);
-      const bg = await c.evaluate('getComputedStyle(document.body).backgroundImage');
-      expect(bg.includes('gradient'), 'backdrop outside the container');
+      expect((await c.evaluate('getComputedStyle(document.body).backgroundImage')).includes('gradient'), 'backdrop outside the container');
       await setViewport(c, { width: 390, height: 844 });
       const phone = await c.evaluate("document.getElementById('app').getBoundingClientRect().width");
       expect(Math.abs(phone - 390) < 1, `phones use the full width: ${phone}`);
     } finally {
       await setViewport(c, { width: 390, height: 844 });
     }
+  });
+
+  await check('toggle knobs sit centred in their tracks and segmented controls share single dividers', async () => {
+    await fresh(c, base, '?seed=18', seen);
+    await c.click('#open-settings');
+    await sleep(400);
+    const knobs = await c.evaluate(`[...document.querySelectorAll('#settings .switch')].map((sw) => {
+      const r = sw.getBoundingClientRect(); const cs = getComputedStyle(sw); const k = getComputedStyle(sw, '::after');
+      const bw = parseFloat(cs.borderTopWidth); const innerH = r.height - 2 * bw; const kh = parseFloat(k.height);
+      const label = sw.parentElement.querySelector('.toggle-text').getBoundingClientRect();
+      return { inset: (innerH - kh) / 2, left: parseFloat(k.left), box: k.boxSizing, mid: Math.abs((label.top + label.bottom) / 2 - (r.top + r.bottom) / 2) };
+    })`);
+    expect(knobs.every((k) => k.box === 'border-box' && Math.abs(k.inset - k.left) < 0.6 && k.mid < 4), `knobs ${JSON.stringify(knobs)}`);
+    await clickBack();
+    await c.click('#play-ai');
+    await sleep(400);
+    const seg = await c.evaluate(`[...document.querySelectorAll('#setup .seg')].filter((s) => s.offsetParent).map((s) => {
+      const labels = [...s.querySelectorAll('label')]; const rs = labels.map((l) => l.getBoundingClientRect());
+      const gaps = rs.slice(1).map((r, i) => r.left - rs[i].right);
+      const dividers = labels.slice(1).map((l) => getComputedStyle(l).borderLeftWidth);
+      const spans = labels.map((l) => getComputedStyle(l.querySelector('span')).borderLeftWidth);
+      return { gaps, dividers, spans, radius: getComputedStyle(s).borderTopLeftRadius, overflow: getComputedStyle(s).overflow };
+    })`);
+    expect(seg.length >= 4 && seg.every((g) => g.gaps.every((x) => Math.abs(x) < 0.6) && g.dividers.every((d) => d === '3px') && g.spans.every((d) => d === '0px') && g.overflow === 'hidden' && parseFloat(g.radius) > 20), JSON.stringify(seg[0]));
   });
 
   await check('no overlaps, overflow or clipped text on any screen at 360x640, 390x844, 430x932 and desktop', async () => {
@@ -454,20 +917,35 @@ try {
       await setViewport(c, { width: 390, height: 844 });
     };
     try {
-      await fresh(c, base, '?seed=7', { sound: false, vibration: false });
-      for (let i = 0; i < 5; i++) {
+      await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true });
+      for (let i = 0; i < 6; i++) {
         if (i) { await c.click('#tut-next'); await sleep(600); }
         await audit(`tutorial ${i + 1}`);
       }
-      await c.click('#tut-skip');
+      await c.click('#tut-next');
       await waitState('calibrate');
       await audit('calibrate');
-      await fresh(c, base, '?seed=7', seen);
+      await fresh(c, base, '?seed=18', { ...seen, powerUps: true, gobblerMove: 'off', holeCount: 0 });
       await audit('menu');
       await c.click('#open-settings');
       await audit('settings');
-      await c.click('#close-settings');
+      await clickBack();
+      await c.click('#open-campaign');
+      await audit('campaign');
+      await clickBack();
+      await c.click('#open-wardrobe');
+      await sleep(200);
+      await audit('wardrobe');
+      await clickBack();
+      await c.click('#play-daily');
+      await audit('daily setup');
+      await clickBack();
       await c.click('#play-ai');
+      await audit('setup with reasons');
+      await c.evaluate("document.getElementById('setup').scrollTop = 99999; true");
+      await sleep(200);
+      await audit('setup scrolled');
+      await c.click('#start-btn');
       await waitState('place');
       await placeByHand(c);
       await audit('placement');
@@ -479,33 +957,33 @@ try {
       await c.click('#resume-btn');
       for (const vp of VIEWPORTS) {
         await setViewport(c, vp);
-        await readyFor('?seed=3', seen);
+        await readyFor('?seed=13', { ...seen, powerUps: true, gobblerMove: 'slow' });
         await pickLauncher(c);
         await waitState('aim');
         for (let k = 0; k < 12 && (await state(c)) === 'aim'; k++) {
-          for (const issue of await layoutIssues(c)) found.push(`aim with gobblers @${vp.width}x${vp.height}: ${issue}`);
+          for (const issue of await layoutIssues(c)) found.push(`aim with moving gobblers @${vp.width}x${vp.height}: ${issue}`);
           await sleep(120);
         }
       }
       await setViewport(c, { width: 390, height: 844 });
-      await fresh(c, base, '?seed=3', { ...seen, holeCount: 0, baseCount: 1 });
-      await c.click('#play-ai');
-      await waitState('place');
-      await c.click('#shuffle-btn');
-      await c.click('#ready-btn');
-      await waitState('select');
+      await readyFor('?seed=13', { ...seen, holeCount: 0, baseCount: 1 });
       await pickLauncher(c);
       await waitState('aim');
       expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-      await c.tapAt(195, 420);
+      await bonk(c);
       await waitState('round', 6000);
       await audit('round');
-      await fresh(c, base, '?seed=5', seen);
-      await c.click('#play-pvp');
-      await waitState('place');
+      await fresh(c, base, '?seed=17', seen);
+      await startMode(c, 'pvp');
       await c.click('#shuffle-btn');
       await c.click('#ready-btn');
       await audit('handoff');
+      await launchLevel(0);
+      await pickLauncher(c);
+      await waitState('aim');
+      if (await steerUntilTouching(c)) await bonk(c);
+      await waitState('levelover', 8000);
+      await audit('puzzle cleared');
       await fresh(c, base, '?demo&speed=80&seed=2', seen);
       await c.waitFor('document.body.dataset.result', 240000);
       await audit('match win');
@@ -520,14 +998,14 @@ try {
     c.input.touch = true;
     try {
       await setViewport(c, { width: 360, height: 640 });
-      await readyFor('?seed=9', { ...seen, holeCount: 0 });
+      await readyFor('?seed=21', { ...seen, holeCount: 0 });
       const issues = await layoutIssues(c);
       await pickLauncher(c);
       await waitState('aim');
       issues.push(...await layoutIssues(c));
       expect(issues.length === 0, issues.join('\n'));
       await waitArmed(c);
-      await c.tapAt(180, 320);
+      await bonk(c);
       await waitState('resolve', 3000);
     } finally {
       c.input.touch = false;
@@ -536,74 +1014,59 @@ try {
     }
   });
 
-  await check('taps right after launch are ignored until the tip leaves its own half', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0 });
-    await pickLauncher(c);
-    await waitState('aim');
-    await c.tapAt(195, 420);
-    await sleep(60);
-    await c.press(' ');
-    await sleep(60);
-    let s = await snap(c);
-    expect(s.state === 'aim' && !s.armed, `early taps ignored: ${s.state}`);
-    await waitArmed(c);
-    s = await snap(c);
-    expect(s.turn.tip.y < 380 && s.turn.travelled >= 40, `armed only past midfield: ${JSON.stringify(s.turn.tip)}`);
-    await c.tapAt(195, 420);
-    await waitState('resolve', 3000);
-  });
-
-  await check('"Too slow!" while tracing shows in the prompt pill, not over the bog', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0 });
+  await check('"Too slow!" while tracing shows on the BONK button, not over the bog', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 });
     await pickLauncher(c);
     await waitState('aim');
     expect(await steerUntilTouching(c), 'steered onto an enemy blip');
     await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.state !== "aim" || s.turn.touching < 0; })()', 4000);
     const s = await snap(c);
     if (s.state === 'aim') {
-      const p = { text: await text('prompt-text'), slow: await c.evaluate("document.getElementById('prompt').classList.contains('slow')"), toast: await c.evaluate("document.getElementById('toast').classList.contains('show')") };
+      const p = { text: await text('bonk-btn'), slow: await c.evaluate("document.getElementById('bonk-btn').classList.contains('slow')"), toast: await c.evaluate("document.getElementById('toast').classList.contains('show')") };
       expect(p.text === 'Too slow!' && p.slow && !p.toast, JSON.stringify(p));
     }
     await waitState('resolve', 8000);
-    return s.state === 'aim' ? 'slip seen in pill' : 'turn ended before slipping';
+    return s.state === 'aim' ? 'slip seen on the button' : 'turn ended before slipping';
   });
 
   await check('placement hints are properly capitalised', async () => {
-    await fresh(c, base, '?seed=5', seen);
-    await c.click('#play-ai');
-    await waitState('place');
+    await fresh(c, base, '?seed=17', seen);
+    await startMode(c, 'ai');
     const first = await text('place-text');
     await c.click('#shuffle-btn');
     const ready = await text('place-text');
     expect(first.startsWith('Tap your patch') && ready === 'Ready when you are!', `${first} / ${ready}`);
-    await fresh(c, base, '?seed=5', seen);
-    await c.click('#play-pvp');
-    await waitState('place');
+    await fresh(c, base, '?seed=17', seen);
+    await startMode(c, 'pvp');
     expect((await text('place-text')).startsWith('Player 1, tap your patch'), await text('place-text'));
   });
 
-  await check('destroyed blips keep their team shape', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0 });
+  await check('destroyed blips keep their team shape and the touched face draws above the tip', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 });
     await pickLauncher(c);
     await waitState('aim');
     expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-    await c.tapAt(195, 420);
+    await sleep(30);
+    expect((await drawn()).faceOnTop, 'face redrawn above the tip');
+    await bonk(c);
     await c.waitFor('document.body.dataset.outcome === "hit"');
     await sleep(60);
     expect((await drawn()).puddles.includes('square'), JSON.stringify((await drawn()).puddles));
   });
 
-  await check('menu buttons ignore a second press while a match is starting', async () => {
-    await fresh(c, base, '?seed=5', seen);
-    await c.evaluate("(() => { const b = document.getElementById('play-ai'); b.click(); b.click(); document.getElementById('play-pvp').click(); return true; })()");
+  await check('Let\'s go ignores a second press while a match is starting', async () => {
+    await fresh(c, base, '?seed=17', seen);
+    await c.click('#play-ai');
+    await waitState('setup');
+    await c.evaluate("(() => { const b = document.getElementById('start-btn'); b.click(); b.click(); return true; })()");
     await waitState('place');
     await sleep(200);
     const s = await snap(c);
     expect(s.matches === 1 && s.mode === 'ai', `matches ${s.matches} mode ${s.mode}`);
   });
 
-  await check('calibration locks Skip while sampling and lands once', async () => {
-    await fresh(c, base, '?seed=5', seen);
+  await check('calibration locks Skip and Back while sampling and lands once', async () => {
+    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true });
     await c.click('#open-settings');
     await c.click('#open-calibrate');
     await waitState('calibrate');
@@ -611,7 +1074,7 @@ try {
     await sleep(150);
     await c.click('#calib-set');
     await sleep(100);
-    expect(await c.evaluate("document.getElementById('calib-skip').disabled && document.getElementById('calib-set').disabled"), 'both buttons locked while sampling');
+    expect(await c.evaluate("document.getElementById('calib-skip').disabled && document.getElementById('calib-set').disabled && document.querySelector('#calibrate [data-back]').disabled"), 'buttons locked while sampling');
     expect(!(await c.click('#calib-skip')), 'skip cannot fire mid-sample');
     await waitState('settings', 3000);
     await sleep(700);
@@ -621,24 +1084,34 @@ try {
     expect(Math.abs(neutral) > 1, `neutral recorded ${neutral}`);
   });
 
-  await check('tutorial art keeps its shape and settings toggles sit above the fold at 360x640', async () => {
+  await check('tilt steering only steers when switched on', async () => {
+    for (const tiltSteer of [false, true]) {
+      await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer, neutralTilt: 0 });
+      await c.evaluate("window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 20 })), 30); true");
+      await pickLauncher(c);
+      await waitState('aim');
+      await sleep(300);
+      const s = await snap(c);
+      await c.evaluate('clearInterval(window.__tilt); true');
+      expect(tiltSteer ? s.steer > 0.3 && !(await hidden('tiltmeter')) : s.steer === 0 && await hidden('tiltmeter'), `tiltSteer=${tiltSteer} steer=${s.steer}`);
+    }
+  });
+
+  await check('tutorial art keeps its shape and the setup and settings bars stay compact at 360x640', async () => {
     try {
       await setViewport(c, { width: 360, height: 640 });
-      await fresh(c, base, '?seed=7', { sound: false, vibration: false });
+      await fresh(c, base, '?seed=18', { sound: false, vibration: false });
       const art = await c.evaluate("(() => { const a = document.querySelector('.tut-card .art').getBoundingClientRect(); const card = document.querySelector('.tut-card').getBoundingClientRect(); return { ratio: a.width / a.height, share: a.height / card.height }; })()");
       expect(Math.abs(art.ratio - 1.5) < 0.05 && art.share <= 0.5, JSON.stringify(art));
-      await c.click('#tut-skip');
-      await c.click('#calib-skip');
+      await c.click('#tut-back');
       await waitState('menu');
-      await c.click('#open-settings');
-      await sleep(300);
-      const fold = await c.evaluate("(() => { const bar = document.querySelector('.settings-actions').getBoundingClientRect().top; const r = (sel) => document.querySelector(sel).getBoundingClientRect().bottom; return { bar, guide: r('.toggle-wide'), brains: r('.segmented'), cue: !document.getElementById('settings').classList.contains('at-end') }; })()");
-      expect(fold.guide < fold.bar && fold.brains < fold.bar, `toggles above the fold ${JSON.stringify(fold)}`);
-      const scrollable = await c.evaluate("(() => { const s = document.getElementById('settings'); return s.scrollHeight > s.clientHeight + 4; })()");
-      expect(!scrollable || fold.cue, 'scroll cue shows while more settings hide below');
-      if (scrollable) {
-        await c.evaluate("(() => { const s = document.getElementById('settings'); s.scrollTop = s.scrollHeight; s.dispatchEvent(new Event('scroll')); return true; })()");
-        expect(await c.evaluate("document.getElementById('settings').classList.contains('at-end')"), 'cue clears at the bottom');
+      for (const [open, id] of [['#open-settings', 'settings'], ['#play-ai', 'setup']]) {
+        await c.click(open);
+        await sleep(300);
+        const bar = await c.evaluate(`(() => { const b = document.querySelector('#${id} .settings-actions').getBoundingClientRect(); const tops = [...document.querySelectorAll('#${id} .settings-actions .btn')].filter((x) => !x.hidden).map((x) => Math.round(x.getBoundingClientRect().top)); const s = document.getElementById('${id}'); return { h: b.height, rows: new Set(tops).size, scrollable: s.scrollHeight > s.clientHeight + 4, cue: !s.classList.contains('at-end') }; })()`);
+        expect(bar.h <= 72 && bar.rows === 1 && (!bar.scrollable || bar.cue), `${id} ${JSON.stringify(bar)}`);
+        await clickBack();
+        await waitState('menu');
       }
     } finally {
       await setViewport(c, { width: 390, height: 844 });
@@ -654,8 +1127,7 @@ try {
       expect(Math.abs(g.left - g.right) < 0.5, `symmetric margins ${g.left} vs ${g.right}`);
       const back = await c.evaluate('(() => { const p = window.wiggleBonk.toScreen(123, 456); return window.wiggleBonk.toWorld(p.x, p.y); })()');
       expect(Math.abs(back.x - 123) < 1e-6 && Math.abs(back.y - 456) < 1e-6, JSON.stringify(back));
-      await c.click('#play-ai');
-      await waitState('place');
+      await startMode(c, 'ai');
       const q = await toScreen(c, { x: 180, y: 585 });
       await c.tapAt(q.x, q.y);
       const b = (await snap(c)).place.bases[0];
@@ -670,15 +1142,20 @@ try {
     const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
     const server = createServer(async (req, res) => {
       const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '') || 'index.html';
+      if (path === '__blank') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>blank</title>'); return; }
       try { const body = await readFile(join(root, path.endsWith('/') ? `${path}index.html` : path)); res.writeHead(200, { 'content-type': types[extname(path)] ?? 'text/html' }); res.end(body); } catch { res.writeHead(404); res.end(); }
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${server.address().port}/`;
     let closed = false;
     try {
+      await c.navigate(`${url}__blank`);
+      await c.evaluate("Promise.all([caches.open('another-app-v1'), caches.open('wiggle-bonk-v1')]).then(([a]) => a.put('/x', new Response('x'))).then(() => true)");
       await c.navigate(url);
       await c.evaluate(`localStorage.setItem('wiggle-bonk.settings.v1', ${JSON.stringify(JSON.stringify(seen))}); true`);
       await c.waitFor('navigator.serviceWorker.ready.then(() => true)', 15000);
+      await c.waitFor("caches.keys().then((k) => !k.includes('wiggle-bonk-v1'))", 8000);
+      expect(await c.evaluate("caches.keys().then((k) => k.includes('another-app-v1'))"), 'a foreign cache on the shared origin survives activation');
       await c.navigate(url);
       await c.waitFor('Boolean(navigator.serviceWorker.controller)', 8000);
       const cacheName = (await readFile(join(root, 'sw.js'), 'utf8')).match(/const CACHE = '([^']+)'/)[1];
@@ -688,7 +1165,12 @@ try {
       closed = true;
       await c.navigate(url);
       await c.waitFor('document.body.dataset.state === "menu"', 10000);
+      await c.click('#open-campaign');
+      await c.waitFor('document.body.dataset.state === "campaign"', 5000);
+      await c.evaluate("document.querySelector('#campaign [data-back]').click(); true");
+      await c.waitFor('document.body.dataset.state === "menu"', 5000);
       await c.click('#play-ai');
+      await c.click('#start-btn');
       await c.waitFor('document.body.dataset.state === "place"', 5000);
       await c.evaluate('navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.map((r) => r.unregister()))).then(() => true)');
     } finally {
@@ -696,72 +1178,11 @@ try {
     }
   });
 
-  await check('holding a steer pad, a second finger on the field still taps a hit', async () => {
-    await c.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    c.input.touch = true;
-    try {
-      await readyFor('?seed=3', { ...seen, holeCount: 0 });
-      await pickLauncher(c);
-      await waitState('aim');
-      expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-      const pad = await c.evaluate("(() => { const r = document.getElementById('pad-left').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
-      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x, y: pad.y, id: 1 }] });
-      await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pad.x, y: pad.y, id: 1 }, { x: 195, y: 300, id: 2 }] });
-      await sleep(80);
-      await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await c.waitFor('document.body.dataset.outcome === "hit"', 2000);
-    } finally {
-      c.input.touch = false;
-      await c.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    }
-  });
-
-  await check('daily runs count from the start: reload or quit is a scored loss, replays are practice', async () => {
-    const today = dateKey(new Date());
-    const store = () => c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1') || '{}')");
-    await fresh(c, base, '', seen);
-    await c.click('#play-daily');
-    await waitState('place');
-    let st = await store();
-    expect(st[today]?.status === 'playing', `attempt marked at start ${JSON.stringify(st)}`);
-    await c.click('#shuffle-btn');
-    await c.click('#ready-btn');
-    await waitState('select');
-    await c.click('#pause-btn');
-    expect(await c.evaluate("document.getElementById('restart-btn').hidden"), 'no Start over on the daily board');
-    await c.navigate(base);
-    await waitState('menu');
-    st = await store();
-    expect(st[today].status === 'abandoned' && st[today].result === 'lose', `reload abandons ${JSON.stringify(st)}`);
-    expect(await text('daily-chip') === 'Lost 0-0', `chip ${await text('daily-chip')}`);
-    const before = JSON.stringify(st);
-    await c.click('#play-daily');
-    await waitState('place');
-    await c.press('Escape');
-    await waitState('paused');
-    await c.click('#quit-btn');
-    await waitState('menu');
-    expect(JSON.stringify(await store()) === before, 'practice runs never touch the scored entry');
-    await c.evaluate("localStorage.removeItem('wiggle-bonk.daily.v1'); true");
-    await c.navigate(base);
-    await waitState('menu');
-    await c.click('#play-daily');
-    await waitState('place');
-    await c.press('Escape');
-    await waitState('paused');
-    await c.click('#quit-btn');
-    await waitState('menu');
-    st = await store();
-    expect(st[today].status === 'abandoned', `quitting abandons ${JSON.stringify(st)}`);
-  });
-
   await check('the daily prompt stays on one line at 360x640', async () => {
     try {
       await setViewport(c, { width: 360, height: 640 });
       await fresh(c, base, '', seen);
-      await c.evaluate("localStorage.removeItem('wiggle-bonk.daily.v1'); true");
-      await c.click('#play-daily');
-      await waitState('place');
+      await startMode(c, 'daily');
       const placeH = await c.evaluate("document.getElementById('place-text').getBoundingClientRect().height");
       await c.click('#shuffle-btn');
       await c.click('#ready-btn');
@@ -776,25 +1197,12 @@ try {
     }
   });
 
-  await check('settings buttons take one compact row at 360x640', async () => {
-    try {
-      await setViewport(c, { width: 360, height: 640 });
-      await fresh(c, base, '', seen);
-      await c.click('#open-settings');
-      await sleep(300);
-      const bar = await c.evaluate("(() => { const b = document.querySelector('.settings-actions').getBoundingClientRect(); const tops = [...document.querySelectorAll('.settings-actions .btn')].map((x) => Math.round(x.getBoundingClientRect().top)); const fade = getComputedStyle(document.querySelector('.settings-actions'), '::before').height; const label = getComputedStyle(document.querySelector('.settings-actions'), '::after').content; return { h: b.height, rows: new Set(tops).size, fade, label }; })()");
-      expect(bar.h <= 72 && bar.rows === 1 && parseFloat(bar.fade) <= 20 && (bar.label === 'none' || bar.label === 'normal'), JSON.stringify(bar));
-    } finally {
-      await setViewport(c, { width: 390, height: 844 });
-    }
-  });
-
   await check('no side stripe bands and no letterbox at any viewport; shake has overscan', async () => {
     const found = [];
     try {
       for (const vp of VIEWPORTS) {
         await setViewport(c, vp);
-        await readyFor('?seed=7', seen);
+        await readyFor('?seed=18', seen);
         await sleep(150);
         const v = await c.evaluate('window.wiggleBonk.view()');
         const d = await drawn();
@@ -810,16 +1218,6 @@ try {
       await setViewport(c, { width: 390, height: 844 });
     }
     expect(found.length === 0, found.join('\n'));
-  });
-
-  await check('the touched blip face draws above the tracer tip', async () => {
-    await readyFor('?seed=3', { ...seen, holeCount: 0 });
-    await pickLauncher(c);
-    await waitState('aim');
-    expect(await steerUntilTouching(c), 'steered onto an enemy blip');
-    await sleep(30);
-    expect((await drawn()).faceOnTop, 'face redrawn above the tip');
-    await c.tapAt(195, 420);
   });
 
   await check('visiting the old /tracer/ stub keeps /wiggle-bonk/ working offline on the same origin', async () => {
@@ -860,6 +1258,130 @@ try {
     } finally {
       if (!closed) await new Promise((r) => server.close(r));
     }
+  });
+
+  await check('a reload resumes the scored daily run, and a shot in flight counts as a miss', async () => {
+    const today = dateKey(new Date());
+    const store = () => c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1') || '{}')");
+    await fresh(c, base, '', seen);
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    const before = await snap(c);
+    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1'))");
+    expect(run && run.owner === (await snap(c)).sessionId, 'this page owns the run');
+    await sleep(1800);
+    expect((await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')).beat")) > run.beat, 'heartbeat keeps the run fresh');
+    await c.navigate(base);
+    await waitState('select', 5000);
+    let s = await snap(c);
+    expect(s.mode === 'daily' && JSON.stringify(s.world.bases) === JSON.stringify(before.world.bases) && (await store())[today].status === 'playing', 'resumed the same board, still scored');
+    await pickLauncher(c);
+    await waitState('aim');
+    await c.navigate(base);
+    await c.waitFor('["ai", "resolve", "select"].includes(document.body.dataset.state)', 5000);
+    s = await snap(c);
+    expect(s.mode === 'daily' && s.turnSide === 'enemy' && /miss/.test(await text('toast')), `mid-shot reload counts as a miss: ${s.turnSide} ${await text('toast')}`);
+    await c.press('Escape');
+    await waitState('paused');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    expect((await store())[today].status === 'abandoned' && !(await c.evaluate("localStorage.getItem('wiggle-bonk.dailyrun.v1')")), 'only an explicit quit forfeits');
+  });
+
+  await check('page ownership: a duplicated tab never shares the run, a stale run resumes, and a tab that lost it steps back', async () => {
+    const today = dateKey(new Date());
+    await fresh(c, base, '', seen);
+    const id1 = (await snap(c)).sessionId;
+    await c.navigate(base);
+    await waitState('menu');
+    expect((await snap(c)).sessionId !== id1 && !(await c.evaluate("Object.keys(sessionStorage).some((k) => k.startsWith('wiggle-bonk'))")), 'every page load gets its own id, nothing a duplicated tab could copy');
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await c.evaluate("(() => { window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true); const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.owner = 'duplicate-tab'; r.beat = Date.now() + 4000; localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); return true; })()");
+    await c.navigate(base);
+    await waitState('menu');
+    let st = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1'))");
+    expect(st[today].status === 'playing' && await text('daily-chip') === 'In play', `a live run in another tab is left alone: ${JSON.stringify(st[today])}`);
+    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.beat = Date.now() - 60000; localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); return true; })()");
+    await c.navigate(base);
+    await c.waitFor('["select", "ai"].includes(document.body.dataset.state)', 5000);
+    const me = (await snap(c)).sessionId;
+    expect((await snap(c)).mode === 'daily' && (await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')).owner")) === me, 'a stale run resumes here and this page owns it');
+    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.owner = 'tab-b'; r.beat = Date.now(); localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); return true; })()");
+    await waitState('menu', 3000);
+    st = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1'))");
+    expect(/Continued in another tab/.test(await text('toast')) && st[today].status === 'playing', `the returning tab steps back without forfeiting: ${await text('toast')}`);
+    await c.evaluate("localStorage.removeItem('wiggle-bonk.dailyrun.v1'); localStorage.removeItem('wiggle-bonk.daily.v1'); true");
+    await c.navigate(base);
+    await waitState('menu');
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select');
+    await c.evaluate("window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.dailyrun.v1', newValue: JSON.stringify({ owner: 'tab-c' }) })); true");
+    await waitState('menu', 3000);
+    expect(/Continued in another tab/.test(await text('toast')), 'a takeover seen through a storage event also steps back');
+  });
+
+  await check("Let's go checks the setup is still open after the motion prompt and uses the latest choices", async () => {
+    await fresh(c, base, '?seed=17', seen);
+    await c.click('#play-ai');
+    await waitState('setup');
+    await c.evaluate("document.getElementById('start-btn').click(); document.querySelector('#setup [data-back]').click(); true");
+    await sleep(400);
+    expect(await state(c) === 'menu' && (await snap(c)).matches === 0, `leaving setup cancels the start: ${await state(c)}`);
+    await c.click('#play-ai');
+    await waitState('setup');
+    await c.evaluate("document.getElementById('start-btn').click(); document.querySelector('#setup-form input[name=theme][value=ice]').click(); true");
+    await waitState('place');
+    expect((await snap(c)).world.theme === 'ice', 'the board uses the setup as it was after the prompt');
+  });
+
+  await check('a daily setup left open across UTC midnight starts today\'s board with a friendly note', async () => {
+    await fresh(c, base, '', seen);
+    await c.click('#play-daily');
+    await waitState('setup');
+    await c.evaluate("(() => { const D = Date; window.__D = D; window.Date = class extends D { constructor(...a) { super(...(a.length ? a : [D.now() + 86400000])); } static now() { return D.now() + 86400000; } }; return true; })()");
+    try {
+      await c.click('#start-btn');
+      await waitState('place');
+      await sleep(500);
+      const s = await snap(c);
+      const day = new Date(Date.now() + 86400000);
+      const expected = createWorld(roundSeed(dailySeed(day), 1), boardFor(dailySetup(day))).world;
+      expect(s.daily === dateKey(day) && JSON.stringify(s.world.bases.enemy) === JSON.stringify(expected.bases.enemy) && /new Daily Board/.test(await text('toast')), `date ${s.daily} toast ${await text('toast')}`);
+    } finally {
+      await c.evaluate('window.Date = window.__D; true');
+    }
+  });
+
+  await check('a bot shot interrupted by a reload replays exactly from the saved turn', async () => {
+    await fresh(c, base, '?seed=14', seen);
+    await startMode(c, 'daily');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await c.waitFor('["select", "ai"].includes(document.body.dataset.state)');
+    if ((await state(c)) === 'select') {
+      await pickLauncher(c);
+      await waitState('aim');
+      await waitArmed(c);
+      await bonk(c);
+    }
+    await waitState('ai', 8000);
+    await sleep(900);
+    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1'))");
+    await c.navigate(base);
+    await c.waitFor('document.body.dataset.outcome && document.body.dataset.turnSide === "enemy"', 15000);
+    const got = await c.evaluate('document.body.dataset.outcome');
+    const { turn } = playAiTurn(run.round.world, 'enemy', rng(turnSeed(run.round.seed, run.round.turnCount)), run.setup.difficulty);
+    const want = turn.outcome.kind === 'hit' ? 'hit' : turn.outcome.cause === 'edge' && turn.slipped > 0 ? 'slow' : turn.outcome.cause;
+    expect(run.round.turnSide === 'enemy' && !run.midTurn && got === want, `replayed ${got}, expected ${want}`);
+    await c.press('Escape');
+    await c.click('#quit-btn');
   });
 
   await check('no page errors', async () => { expect(c.errors.length === 0, c.errors.join('\n')); });

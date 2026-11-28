@@ -1,5 +1,5 @@
-const CACHE = 'wiggle-bonk-v6';
-const ASSETS = ['./', 'index.html', 'src/main.js', 'src/logic.js', 'src/render.js', 'src/audio.js', 'src/tilt.js', 'src/terrain.js', 'src/styles.css', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'wiggle-bonk-v9';
+const ASSETS = ['./', 'index.html', 'src/main.js', 'src/logic.js', 'src/render.js', 'src/audio.js', 'src/tilt.js', 'src/terrain.js', 'src/rules.js', 'src/campaign.js', 'src/wardrobe.js', 'src/styles.css', 'manifest.webmanifest', 'icon.svg'];
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@700;800;900&display=swap';
 const NETWORK_TIMEOUT_MS = 3000;
 const cacheable = (request, response) => /^https?:/.test(request.url) && response && response.ok && (response.type === 'basic' || response.type === 'cors');
@@ -38,7 +38,7 @@ const networkFirst = (request) => new Promise((resolve) => {
   });
 });
 self.addEventListener('install', (e) => e.waitUntil(precache().then(() => self.skipWaiting())));
-self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('wiggle-bonk-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 const PRECACHED = new Set(ASSETS.map((u) => new URL(u, self.registration.scope).href));
 const isPrecached = (request) => request.mode === 'navigate' || PRECACHED.has(request.url.split(/[?#]/)[0]);
 const cacheFirst = async (request) => {

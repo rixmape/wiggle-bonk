@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  W, H, ZONES, HIT_PAD, TRACER, DEFAULT_SETTINGS, SETTINGS_SPEC, DIFFICULTIES, clampSettings, createWorld, randomBases, rng,
+  W, H, ZONES, HIT_PAD, TRACER, DEFAULT_SETTINGS, SETTINGS_SPEC, BOARD_SPEC, DEFAULT_BOARD, DIFFICULTIES, clampSettings, clampBoard, createWorld, randomBases, rng,
   startTurn, stepTrace, tap, loser, withBases, addBase, moveBase, removeBase, validatePlacement, clampToZone, gridFit,
-  playAiTurn, opponent, aliveIndices,
+  playAiTurn, opponent, aliveIndices, stockPowers,
 } from '../src/logic.js';
 
 const R = 24;
@@ -117,9 +117,10 @@ test('every enemy lane gets a guard gobbler when the hole budget allows', () => 
 test('touch time accumulates while the tip stays on the same base', () => {
   const world = field();
   let turn = traceUntil(world, startTurn(world, 'player', 0), (t) => t.touching === 0);
+  const t0 = turn.touchTime;
   turn = stepTrace(world, turn, 1 / 60, 0);
   turn = stepTrace(world, turn, 1 / 60, 0);
-  assert.ok(Math.abs(turn.touchTime - 2 / 60) < 1e-9);
+  assert.ok(Math.abs(turn.touchTime - t0 - 2 / 60) < 1e-9);
 });
 
 test('destroyed bases cannot be hit or launched from', () => {
@@ -149,29 +150,35 @@ test('steering is relative to the traveller and cannot loop back', () => {
   for (let i = 1; i < long.points.length; i++) assert.ok(long.points[i].y <= long.points[i - 1].y + 1e-9);
 });
 
-test('settings clamp to their ranges and survive garbage', () => {
+test('settings and boards clamp to their ranges and survive garbage', () => {
   assert.deepEqual(clampSettings(undefined), { ...DEFAULT_SETTINGS });
   assert.deepEqual(clampSettings('junk'), { ...DEFAULT_SETTINGS });
-  const wild = clampSettings({ holeSize: 999, holeCount: -4, baseSize: 'big', baseCount: 3.6, tiltSensitivity: '1.234', difficulty: 'nightmare', sound: 'yes', vibration: false, neutralTilt: 400 });
-  assert.equal(wild.holeSize, SETTINGS_SPEC.holeSize.max);
-  assert.equal(wild.holeCount, SETTINGS_SPEC.holeCount.min);
-  assert.equal(wild.baseSize, SETTINGS_SPEC.baseSize.fallback);
-  assert.equal(wild.baseCount, 4);
+  const wild = clampSettings({ tiltSensitivity: '1.234', sound: 'yes', vibration: false, neutralTilt: 400, tiltSteer: 'on', outfit: '<script>' });
   assert.equal(wild.tiltSensitivity, 1.2);
-  assert.equal(wild.difficulty, 'medium');
   assert.equal(wild.sound, true);
   assert.equal(wild.vibration, false);
   assert.equal(wild.neutralTilt, 60);
-  assert.equal(clampSettings({ holeCount: '', baseCount: null }).holeCount, SETTINGS_SPEC.holeCount.fallback);
-  assert.equal(clampSettings({ baseCount: Infinity }).baseCount, SETTINGS_SPEC.baseCount.fallback);
-  assert.deepEqual(clampSettings(clampSettings({ holeSize: 13 })), clampSettings({ holeSize: 13 }));
+  assert.equal(wild.tiltSteer, false, 'tilt steering is off unless switched on');
+  assert.equal(wild.outfit, 'none');
+  assert.equal(clampSettings({ tiltSensitivity: 99 }).tiltSensitivity, SETTINGS_SPEC.tiltSensitivity.max);
+  assert.deepEqual(clampBoard(undefined), { ...DEFAULT_BOARD, powerKinds: [] });
+  const board = clampBoard({ holeSize: 999, holeCount: -4, baseSize: 'big', baseCount: 3.6, theme: 'lava', tracerSpeed: 'warp', gobblerMove: 'fast', powerKinds: ['freeze', 'laser', 'shield'] });
+  assert.equal(board.holeSize, BOARD_SPEC.holeSize.max);
+  assert.equal(board.holeCount, BOARD_SPEC.holeCount.min);
+  assert.equal(board.baseSize, BOARD_SPEC.baseSize.fallback);
+  assert.equal(board.baseCount, 4);
+  assert.deepEqual([board.theme, board.tracerSpeed, board.gobblerMove], ['meadow', 'normal', 'fast']);
+  assert.deepEqual(board.powerKinds, ['shield', 'freeze']);
+  assert.equal(clampBoard({ holeCount: '', baseCount: null }).holeCount, BOARD_SPEC.holeCount.fallback);
+  assert.equal(clampBoard({ baseCount: Infinity }).baseCount, BOARD_SPEC.baseCount.fallback);
+  assert.deepEqual(clampBoard(clampBoard({ holeSize: 13 })), clampBoard({ holeSize: 13 }));
 });
 
 test('world generation is deterministic and respects zones', () => {
   for (let seed = 1; seed <= 150; seed++) {
     const { world } = createWorld(seed);
     assert.deepEqual(world, createWorld(seed).world);
-    assert.equal(world.bases.enemy.length, DEFAULT_SETTINGS.baseCount);
+    assert.equal(world.bases.enemy.length, DEFAULT_BOARD.baseCount);
     assert.equal(validatePlacement(world.bases.enemy, 'enemy', world.baseR, world.baseCount).ok, true);
     for (const h of world.holes) {
       assert.ok(h.y - h.r >= ZONES.holes.top - 1e-9 && h.y + h.r <= ZONES.holes.bottom + 1e-9);
@@ -245,7 +252,7 @@ test('AI turns terminate, bots make human mistakes, and harder bots hit more oft
     rates[difficulty] = Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, v / N]));
   }
   console.log('AI outcome rates per turn:', JSON.stringify(rates));
-  const target = { easy: 0.3, medium: 0.45, hard: 0.6 };
+  const target = { easy: 0.3, medium: 0.47, hard: 0.72 };
   for (const d of DIFFICULTIES) {
     assert.ok(Math.abs(rates[d].hit - target[d]) < 0.07, `${d} hit rate ${rates[d].hit}`);
     assert.ok(rates[d].hole > 0.02, `${d} falls into holes sometimes: ${rates[d].hole}`);
@@ -254,13 +261,14 @@ test('AI turns terminate, bots make human mistakes, and harder bots hit more oft
 });
 
 test('AI-vs-AI games finish at every difficulty and at extreme settings', () => {
-  const configs = [{}, { holeCount: 14, holeSize: 26 }, { baseCount: 8, baseSize: 16 }, { baseCount: 1, holeCount: 0 }];
+  const configs = [{}, { holeCount: 14, holeSize: 26 }, { baseCount: 8, baseSize: 16 }, { baseCount: 1, holeCount: 0 },
+    { theme: 'ice', gobblerMove: 'slow', powerKinds: ['shield', 'split', 'freeze'] }, { theme: 'windy', gobblerMove: 'fast', tracerSpeed: 'fast', powerKinds: ['split'] }, { tracerSpeed: 'slow', powerKinds: ['shield'] }];
   for (const difficulty of DIFFICULTIES) {
     for (const [k, cfg] of configs.entries()) {
       const seed = 31 + k;
       const rand = rng(seed);
       const { world: w0 } = createWorld(seed, cfg);
-      let world = withBases(w0, 'player', randomBases(rand, 'player', w0.baseCount, w0.baseR));
+      let world = stockPowers(withBases(w0, 'player', randomBases(rand, 'player', w0.baseCount, w0.baseR)), seed);
       let side = 'player';
       let turns = 0;
       while (!loser(world) && turns < 3000) {

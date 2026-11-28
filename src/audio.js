@@ -1,5 +1,5 @@
 /** WebAudio sound effects and vibration patterns, gated by the player's settings. */
-const VIBES = { launch: 15, ping: 20, hit: [40, 30, 90], miss: 70, win: [60, 40, 60, 40, 180], lose: [200], place: 10, bump: [15, 30, 15] };
+const VIBES = { launch: 15, ping: 20, hit: [40, 30, 90], miss: 70, win: [60, 40, 60, 40, 180], lose: [200], place: 10, bump: [15, 30, 15], power: [20, 20, 20], pop: [50, 20, 30] };
 
 export function createJuice(getSettings) {
   let ctx = null;
@@ -76,6 +76,8 @@ export function createJuice(getSettings) {
     lose() { [392, 330, 262].forEach((f, i) => tone({ type: 'triangle', from: f, to: f * 0.95, dur: 0.3, gain: 0.2, delay: i * 0.18 })); buzz('lose'); },
     place() { tone({ type: 'sine', from: 520, to: 780, dur: 0.08, gain: 0.18 }); buzz('place'); },
     bump() { tone({ type: 'square', from: 160, to: 120, dur: 0.1, gain: 0.1 }); buzz('bump'); },
+    power() { [660, 880, 1175].forEach((f, i) => tone({ type: 'triangle', from: f, dur: 0.1, gain: 0.16, delay: i * 0.06 })); buzz('power'); },
+    pop() { noise(0.18, 0.35, 3200); tone({ type: 'sine', from: 900, to: 300, dur: 0.18, gain: 0.16 }); buzz('pop'); },
     click() { tone({ type: 'triangle', from: 700, to: 900, dur: 0.05, gain: 0.12 }); },
   };
 

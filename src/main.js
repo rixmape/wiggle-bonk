@@ -1,20 +1,37 @@
-/** Browser shell for Wiggle Bonk: screens, input, storage, best-of-five matches, game loop and juice. */
+/** Browser shell for Wiggle Bonk: screens, Back and history, input, storage, setup, matches, puzzles, wardrobe, game loop and juice. */
 import * as L from './logic.js';
-import { createRenderer, PALETTE } from './render.js';
+import * as R from './rules.js';
+import * as C from './campaign.js';
+import * as Wd from './wardrobe.js';
+import { createRenderer, PALETTE, drawBlipPreview, drawPowerPreview } from './render.js';
 import { createJuice } from './audio.js';
 import * as T from './tilt.js';
 
-const STORE_KEY = 'wiggle-bonk.settings.v1';
-const LEGACY_STORE_KEY = 'tracer.settings.v2';
+const STORE = {
+  settings: 'wiggle-bonk.settings.v1', legacy: 'tracer.settings.v2', daily: 'wiggle-bonk.daily.v1',
+  setup: 'wiggle-bonk.setup.v1', campaign: 'wiggle-bonk.campaign.v1', stats: 'wiggle-bonk.stats.v1', run: 'wiggle-bonk.dailyrun.v1', session: 'wiggle-bonk.session',
+};
 const GAME_STATES = new Set(['place', 'select', 'aim', 'ai', 'resolve']);
-const BOARD_STATES = new Set([...GAME_STATES, 'paused', 'over', 'round']);
-const SCREENS = { menu: 'menu', tutorial: 'tutorial', settings: 'settings', calibrate: 'calibrate', handoff: 'handoff', paused: 'pause', round: 'round', over: 'over' };
+const PAUSABLE = new Set([...GAME_STATES, 'round', 'handoff']);
+const BOARD_STATES = new Set([...GAME_STATES, 'paused', 'over', 'round', 'levelover']);
+const SCREENS = {
+  menu: 'menu', tutorial: 'tutorial', settings: 'settings', calibrate: 'calibrate', setup: 'setup', campaign: 'campaign', wardrobe: 'wardrobe',
+  handoff: 'handoff', paused: 'pause', round: 'round', over: 'over', levelover: 'levelover',
+};
 const RESOLVE_TIME = 1.35;
 const AI_THINK = 0.75;
 const DEMO_ROUND_PAUSE = 1.2;
 const CONFETTI_PIECES = 36;
-const DAILY_KEY = 'wiggle-bonk.daily.v1';
 const FLASH_TIME = 1.1;
+const STEER_HINT = 1.5;
+const AI_STEP = 1 / 60;
+const SETUP_TITLES = { ai: 'Play the Bots', pvp: 'Play with Friend', daily: 'Daily Board' };
+const THEME_NOTES = {
+  meadow: 'Classic grass. Your line goes exactly where you steer.',
+  ice: 'Slippery! Your line keeps turning a moment after you let go.',
+  windy: 'A steady breeze pushes your line sideways. Aim upwind!',
+};
+const POWER_FLASH = { shield: 'Shield up!', split: 'Split shot!', freeze: 'Freeze!' };
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -25,57 +42,86 @@ const seedParam = params.has('seed') && Number.isFinite(Number(params.get('seed'
 const body = document.body;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function readStored() {
-  try { return localStorage.getItem(STORE_KEY) ?? localStorage.getItem(LEGACY_STORE_KEY) ?? '{}'; } catch { return '{}'; }
+function readJSON(key) {
+  try { const raw = localStorage.getItem(key); return raw === null ? null : JSON.parse(raw); } catch { return null; }
 }
-function loadSettings() {
-  try { return L.clampSettings(JSON.parse(readStored())); } catch { return L.clampSettings({}); }
-}
-function saveSettings() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { }
+function writeJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { }
 }
 
-let settings = loadSettings();
-try { const stale = localStorage.getItem('wiggle-bonk.daily.v1'); if (stale) localStorage.setItem('wiggle-bonk.daily.v1', JSON.stringify(L.settleDaily(JSON.parse(stale)))); } catch { }
+const storedSettings = readJSON(STORE.settings) ?? readJSON(STORE.legacy) ?? {};
+let settings = L.clampSettings(storedSettings);
+const saveSettings = () => writeJSON(STORE.settings, settings);
+const storedSetups = readJSON(STORE.setup);
+const setups = {
+  ai: R.clampSetup(storedSetups?.ai ?? storedSettings),
+  pvp: R.clampSetup(storedSetups?.pvp ?? storedSettings),
+};
+const saveSetups = () => writeJSON(STORE.setup, setups);
+const loadProgress = () => C.clampProgress(readJSON(STORE.campaign));
+const loadStats = () => ({ ...Wd.clampStats(readJSON(STORE.stats)), stars: C.totalStars(loadProgress()) });
+const loadDaily = () => { const v = readJSON(STORE.daily); return v && typeof v === 'object' ? v : {}; };
+const saveDaily = (store) => writeJSON(STORE.daily, store);
+const sessionId = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e9).toString(36)}`;
+const bootRun = readJSON(STORE.run);
+const bootAction = demo ? 'none' : L.dailyRunAction(bootRun, { now: Date.now(), me: sessionId, today: L.dateKey(new Date()) });
+if (bootAction === 'expire') { saveDaily(L.closeDaily(loadDaily(), bootRun.date)); try { localStorage.removeItem(STORE.run); } catch { } }
+saveDaily(L.settleDailyExcept(loadDaily(), bootAction === 'resume' || bootAction === 'busy' ? bootRun.date : null));
+
 const juice = createJuice(() => settings);
 const canvas = $('game');
 const renderer = createRenderer(canvas);
 
 const app = {
-  state: 'boot', mode: 'ai', matches: 0, rand: L.rng(1), world: null, turn: null, plan: null, aiDelay: 0,
+  state: 'boot', mode: 'ai', matches: 0, rand: L.rng(1), world: null, turn: null, plan: null, aiDelay: 0, setup: R.DEFAULT_SETUP,
   turnSide: 'player', turnCount: 1, place: null, select: null, timer: 0, flip: false, particles: [], shake: 0, shakePeak: 0, t: 0,
-  resumeState: null, keyboard: false, resolveText: '', handoffThen: null, calibReturn: 'menu', tutReturn: 'menu',
-  match: L.newMatch(), matchSeed: 0, daily: null, ghosts: { player: null, enemy: null }, bonks: 0, flash: null, starting: false,
+  resumeState: null, keyboard: false, resolveText: '', handoffThen: null, calibReturn: 'menu', tutReturn: 'menu', freshMatch: false,
+  match: L.newMatch(), matchSeed: 0, daily: null, dailyScored: false, dailyBegun: false, bonks: 0, flash: null, starting: false,
+  setupMode: 'ai', setupDraft: R.DEFAULT_SETUP, setupDate: new Date(), level: 0, shots: 0, ramp: { dir: 0, held: 0, steer: 0 }, steerHintUntil: 0, placedRound: false,
 };
 const keys = new Set();
 const tilt = { motionUp: null, motionAt: 0, angleUp: null, gravitySign: typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function' ? -1 : 1, agreement: 0 };
-const pads = { left: false, right: false };
+const fieldTouches = new Map();
 const touchDevice = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 body.classList.toggle('touch', touchDevice);
 
-const vsBots = () => app.mode === 'ai' || app.mode === 'daily';
-const isHuman = (side) => app.mode === 'pvp' || (vsBots() && side === 'player');
-const NAMES = { pvp: ['Player 1', 'Player 2'], demo: ['Bot A', 'Bot B'], ai: ['You', 'Bots'], daily: ['You', 'Bots'] };
+const vsBots = () => R.BOT_MODES.has(app.mode) && app.mode !== 'demo';
+const isHuman = (side) => app.mode === 'pvp' || ((vsBots() || app.mode === 'campaign') && side === 'player');
+const NAMES = { pvp: ['Player 1', 'Player 2'], demo: ['Bot A', 'Bot B'], ai: ['You', 'Bots'], daily: ['You', 'Bots'], campaign: ['You', 'Blips'] };
 const sideName = (side) => NAMES[app.mode][side === 'player' ? 0 : 1];
-const difficultyFor = () => (app.mode === 'demo' ? 'medium' : app.mode === 'daily' ? L.DAILY.difficulty : settings.difficulty);
-const boardSettings = () => (app.mode === 'daily' ? L.DAILY.board : settings);
 const blipSymbol = (side) => (side === 'player' ? '#blip-mint' : '#blip-melon');
+const today = () => L.dateKey(new Date());
+
+let historyArmed = false;
+function syncHistory() {
+  if (demo) return;
+  const want = !R.NO_BACK.has(app.state);
+  if (want && !historyArmed) { history.pushState({ wiggleBonk: true }, ''); historyArmed = true; }
+}
+window.addEventListener('popstate', () => {
+  historyArmed = false;
+  if (R.NO_BACK.has(app.state)) { history.back(); return; }
+  goBack();
+  syncHistory();
+});
 
 function setState(state) {
   app.state = state;
   body.dataset.state = state;
   for (const [name, id] of Object.entries(SCREENS)) $(id).hidden = state !== name;
   const inGame = BOARD_STATES.has(state);
-  $('hud').hidden = !inGame || !app.world || ['place', 'round', 'over'].includes(state);
+  $('hud').hidden = !inGame || !app.world || ['place', 'paused', 'round', 'over', 'levelover'].includes(state);
   $('hud').classList.toggle('flipped', app.flip);
   $('prompt').hidden = !GAME_STATES.has(state);
   $('placebar').hidden = state !== 'place';
   $('placehint').hidden = state !== 'place';
   $('prompt').querySelector('.promptrow').hidden = state === 'place';
+  if (state !== 'aim') fieldTouches.clear();
   refreshPrompt();
+  syncHistory();
 }
 
-const TOAST_MS = { note: 2600, default: 1250 };
+const TOAST_MS = { note: 2200, default: 900 };
 let toastTimer = 0;
 function toast(text, kind = 'hit') {
   const el = $('toast');
@@ -87,23 +133,35 @@ function toast(text, kind = 'hit') {
   toastTimer = setTimeout(() => el.classList.remove('show'), TOAST_MS[kind] ?? TOAST_MS.default);
 }
 
-function paintPips(id, wins) {
-  [...$(id).children].forEach((pip, i) => pip.classList.toggle('won', i < wins));
+function paintPips(id, wins, total) {
+  const el = $(id);
+  if (el.children.length !== total) el.replaceChildren(...Array.from({ length: total }, () => document.createElement('i')));
+  [...el.children].forEach((pip, i) => pip.classList.toggle('won', i < wins));
 }
 
 function refreshScores() {
   if (!app.world) return;
+  if (app.mode === 'campaign') {
+    const level = C.LEVELS[app.level];
+    $('score-you').textContent = String(level.shots - app.shots);
+    $('score-them').textContent = L.aliveIndices(app.world, 'enemy').length;
+    $('score-you-name').textContent = 'Shots';
+    $('score-them-name').textContent = 'Blips';
+    paintPips('pips-you', 0, 0);
+    paintPips('pips-them', 0, 0);
+    return;
+  }
   $('score-you').textContent = L.aliveIndices(app.world, 'player').length;
   $('score-them').textContent = L.aliveIndices(app.world, 'enemy').length;
   $('score-you-name').textContent = app.mode === 'pvp' ? 'P1' : sideName('player');
   $('score-them-name').textContent = app.mode === 'pvp' ? 'P2' : sideName('enemy');
-  paintPips('pips-you', app.match.wins.player);
-  paintPips('pips-them', app.match.wins.enemy);
+  paintPips('pips-you', app.match.wins.player, app.match.toWin);
+  paintPips('pips-them', app.match.wins.enemy, app.match.toWin);
 }
 
 const hasTilt = () => tilt.motionUp !== null || tilt.angleUp !== null;
+const tiltSteering = () => settings.tiltSteer && hasTilt();
 const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
-const usePads = () => touchDevice && !hasTilt();
 
 function currentLean() {
   const fresh = tilt.motionUp && performance.now() - tilt.motionAt < 500;
@@ -121,14 +179,30 @@ function setPill(el, line) {
   el.replaceChildren(tag, document.createTextNode(` ${line}`));
 }
 
+function bonkLabel() {
+  const armed = L.tapArmed(app.turn);
+  if (app.flash && app.flash.until > app.t && !(app.turn && L.tapTarget(app.turn) >= 0)) return { text: app.flash.text, cls: 'slow', armed };
+  if (!armed) return { text: touchDevice ? 'Hold a side to steer' : '← → to steer', cls: '', armed };
+  if (L.tapTarget(app.turn) >= 0 && settings.tapGuide) return { text: 'BONK NOW!', cls: 'hot', armed };
+  return { text: 'BONK!', cls: '', armed };
+}
+
+function refreshBonk() {
+  const btn = $('bonk-btn');
+  const { text, cls, armed } = bonkLabel();
+  if (btn.textContent !== text) btn.textContent = text;
+  btn.className = `bonk-btn${cls ? ` ${cls}` : ''}`;
+  btn.setAttribute('aria-disabled', String(!armed));
+}
+
 function refreshPrompt() {
-  const prompt = $('prompt');
   const text = $('prompt-text');
-  prompt.classList.remove('hot', 'slow');
-  const padsOn = app.state === 'aim' && usePads();
-  $('tiltmeter').hidden = app.state !== 'aim' || padsOn;
-  $('pad-left').hidden = !padsOn;
-  $('pad-right').hidden = !padsOn;
+  const aiming = app.state === 'aim';
+  $('prompt').classList.remove('hot', 'slow');
+  $('tiltmeter').hidden = !aiming || !tiltSteering();
+  $('bonk-btn').hidden = !aiming;
+  text.hidden = aiming;
+  if (aiming) refreshBonk();
   if (app.state === 'place') {
     const left = app.world.baseCount - app.place.bases.length;
     const who = app.mode === 'pvp' ? `${sideName(app.place.side)}, ` : '';
@@ -138,17 +212,12 @@ function refreshPrompt() {
     $('ready-btn').disabled = !L.validatePlacement(app.place.bases, app.place.side, app.world.baseR, app.world.baseCount).ok;
   } else if (app.state === 'select') {
     const ask = app.mode === 'pvp' ? `${sideName(app.turnSide)}: tap a blip to launch` : app.daily ? 'Your turn! Tap a blip' : 'Your turn! Tap a blip to launch';
-    setPill(text, usePads() ? `${ask}. Steer with the ◀ ▶ pads` : ask);
-  } else if (app.state === 'aim') {
-    if (app.flash && app.flash.until > app.t) { text.textContent = app.flash.text; prompt.classList.add('slow'); }
-    else if (app.turn && app.turn.touching >= 0 && settings.tapGuide) { text.textContent = 'TAP NOW!'; prompt.classList.add('hot'); }
-    else if (hasTilt()) text.textContent = 'Tilt to steer. Tap the glow!';
-    else if (usePads()) text.textContent = 'Tap when it glows!';
-    else text.textContent = touchDevice ? 'Hold arrows. Tap the glow!' : '← → steer. Space taps!';
+    setPill(text, ask);
   } else if (app.state === 'resolve') {
     text.textContent = app.resolveText;
   } else if (app.state === 'ai') {
-    text.textContent = app.mode === 'demo' ? `${sideName(app.turnSide)} is aiming…` : 'Bots are aiming… watch out!';
+    if (app.flash && app.flash.until > app.t) text.textContent = app.flash.text;
+    else text.textContent = app.mode === 'demo' ? `${sideName(app.turnSide)} is aiming…` : 'Bots are aiming… watch out!';
   }
 }
 
@@ -157,25 +226,33 @@ function newSeed() {
   return seedParam !== null ? (seedParam + app.matches - 1) >>> 0 : (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0;
 }
 
-function startMatch(mode) {
-  app.mode = mode;
-  body.dataset.mode = mode;
+function resetMatchView() {
   delete body.dataset.result;
   delete body.dataset.score;
-  app.match = L.newMatch();
-  app.bonks = 0;
+  delete body.dataset.outcome;
+  delete body.dataset.roundWinner;
+  app.particles = [];
+  app.flash = null;
+}
+
+function startMatch(mode, dailyDate = new Date()) {
   closeDailyIfOpen();
-  app.daily = mode === 'daily' ? L.dateKey(new Date()) : null;
+  app.mode = mode;
+  body.dataset.mode = mode;
+  resetMatchView();
+  app.setup = R.effectiveSetup(mode, mode === 'pvp' || mode === 'ai' ? setups[mode] : null, mode === 'daily' ? R.dailySetup(dailyDate) : null);
+  app.match = L.newMatch(app.setup.rounds);
+  app.bonks = 0;
+  app.daily = mode === 'daily' ? L.dateKey(dailyDate) : null;
   app.dailyScored = false;
-  if (app.daily) {
-    const begun = L.beginDaily(loadDaily(), app.daily);
-    saveDaily(begun.store);
-    app.dailyScored = begun.scored;
-  }
+  app.dailyBegun = false;
   $('restart-btn').hidden = mode === 'daily';
-  app.matchSeed = mode === 'daily' ? L.dailySeed(new Date()) : newSeed();
+  $('quit-btn').textContent = 'Back to menu';
+  app.matchSeed = mode === 'daily' ? L.dailySeed(dailyDate) : newSeed();
   startRound();
 }
+
+const boardNow = () => R.boardFor(app.setup);
 
 function startRound() {
   delete body.dataset.outcome;
@@ -183,7 +260,7 @@ function startRound() {
   const round = L.roundNumber(app.match);
   const seed = L.roundSeed(app.matchSeed, round);
   app.rand = L.rng(seed ^ 0x9e3779b9);
-  const { world, notes } = L.createWorld(seed, boardSettings());
+  const { world, notes } = L.createWorld(seed, boardNow());
   app.roundSeedValue = seed;
   app.pendingNotes = notes.filter((n) => !n.includes('gobblers'));
   const bare = { ...world, holes: [] };
@@ -191,22 +268,34 @@ function startRound() {
   app.turnCount = 1;
   app.turn = null;
   app.particles = [];
-  app.ghosts = { player: null, enemy: null };
+  app.placedRound = false;
   body.dataset.round = String(round);
   refreshScores();
   if (app.mode === 'demo') {
+    app.freshMatch = false;
     app.world = L.withBases(app.world, 'player', L.randomBases(app.rand, 'player', world.baseCount, world.baseR));
     plantGobblers();
-    beginSide(L.firstSide(round));
-  } else beginPlacement('player');
+    beginSide(L.openerFor(app.match, app.matchSeed));
+  } else {
+    app.freshMatch = round === 1;
+    beginPlacement('player');
+  }
+}
+
+function themeNote(world) {
+  if (world.theme === 'ice') return 'Ice board! Your line slides.';
+  if (world.theme === 'windy') return `Windy! The breeze blows ${world.wind > 0 ? 'right' : 'left'}.`;
+  return null;
 }
 
 function plantGobblers() {
-  const { world, notes } = L.placeGobblers(app.world, app.roundSeedValue, boardSettings());
-  app.world = world;
+  const { world, notes } = L.placeGobblers(app.world, app.roundSeedValue, boardNow());
+  app.world = L.stockPowers(world, app.roundSeedValue);
   const all = [...app.pendingNotes, ...notes];
   app.pendingNotes = [];
-  if (all.length) setTimeout(() => toast(`${all.join(' ')} We adjusted it for you.`, 'note'), 200);
+  const theme = themeNote(app.world);
+  const line = [all.length ? `${all.join(' ')} We adjusted it for you.` : '', theme ?? ''].filter(Boolean).join(' ');
+  if (line && app.mode !== 'demo') setTimeout(() => toast(line, 'note'), 200);
 }
 
 function beginPlacement(side) {
@@ -220,12 +309,21 @@ function finishPlacement() {
   if (!L.validatePlacement(bases, side, app.world.baseR, app.world.baseCount).ok) { juice.sfx.bump(); return; }
   app.world = L.withBases(app.world, side, bases);
   app.place = null;
+  app.freshMatch = false;
+  if (app.daily && !app.dailyBegun) {
+    const begun = L.beginDaily(loadDaily(), app.daily);
+    saveDaily(begun.store);
+    app.dailyScored = begun.scored;
+    app.dailyBegun = true;
+  }
+  if (app.mode !== 'pvp' || side === 'enemy') app.placedRound = true;
   refreshScores();
-  const first = L.firstSide(L.roundNumber(app.match));
+  const first = L.openerFor(app.match, app.matchSeed);
   if (app.mode !== 'pvp' || side === 'enemy') plantGobblers();
   if (app.mode === 'pvp' && side === 'player') handoff('enemy', 'Your turn to plant blips. No peeking, Player 1!', () => beginPlacement('enemy'));
   else if (app.mode === 'pvp') handoff(first, `Blips are planted. ${sideName(first)} goes first!`, () => beginSide(first));
   else beginSide(first);
+  saveRun();
 }
 
 function beginSide(side) {
@@ -236,7 +334,8 @@ function beginSide(side) {
     app.select = { side, cursor: L.aliveIndices(app.world, side)[0], showCursor: app.keyboard };
     setState('select');
   } else {
-    app.plan = L.planAi(app.world, side, app.rand, difficultyFor());
+    app.plan = L.planAi(app.world, side, L.rng(L.turnSeed(app.roundSeedValue, app.turnCount)), app.setup.difficulty);
+    app.aiAcc = 0;
     app.aiDelay = AI_THINK;
     setState('ai');
   }
@@ -249,31 +348,52 @@ function launch(index) {
   juice.sfx.launch();
   juice.humStart();
   setState(isHuman(app.turnSide) ? 'aim' : 'ai');
+  app.steerHintUntil = isHuman(app.turnSide) ? app.t + STEER_HINT : 0;
+  if (isHuman(app.turnSide)) saveRun(true);
+}
+
+function touchSteer() {
+  let left = false;
+  let right = false;
+  for (const side of fieldTouches.values()) { if (side < 0) left = true; else right = true; }
+  return (right ? 1 : 0) - (left ? 1 : 0);
 }
 
 function steerInput() {
   const k = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
   if (k) return k;
-  const p = (pads.right ? 1 : 0) - (pads.left ? 1 : 0);
-  if (p || usePads()) return p;
+  if (fieldTouches.size) return app.ramp.steer;
+  if (!settings.tiltSteer) return 0;
   const lean = currentLean();
   return lean === null ? 0 : T.steerFromLean(lean, settings.neutralTilt, settings.tiltSensitivity);
 }
 
+function flash(text) {
+  app.flash = { text, until: app.t + FLASH_TIME };
+  refreshPrompt();
+}
+
 function advanceTrace(dt, steer) {
-  const before = app.turn.touching;
-  const slipsBefore = app.turn.slipped;
+  const before = { touching: L.tapTarget(app.turn), slipped: app.turn.slipped, taken: app.turn.taken.length, pops: app.turn.pops };
   app.turn = L.stepTrace(app.world, app.turn, dt, steer);
-  if (app.turn.slipped > slipsBefore && app.turn.phase === 'trace' && isHuman(app.turn.side)) { juice.sfx.miss(); app.flash = { text: 'Too slow!', until: app.t + FLASH_TIME }; refreshPrompt(); }
-  if (app.turn.touching >= 0 && app.turn.touching !== before) { juice.sfx.ping(); refreshPrompt(); }
-  else if (app.turn.touching < 0 && before >= 0) refreshPrompt();
+  const human = isHuman(app.turn.side);
+  if (app.turn.taken.length > before.taken) {
+    const kind = app.world.powers[app.turn.taken.at(-1)].kind;
+    juice.sfx.power();
+    flash(human ? POWER_FLASH[kind] : `${sideName(app.turn.side)} grabbed a ${kind}!`);
+  }
+  if (app.turn.pops > before.pops) { juice.sfx.pop(); flash(human ? 'Shield saved you!' : 'A shield saved them!'); }
+  if (app.turn.slipped > before.slipped && app.turn.phase === 'trace' && human) { juice.sfx.miss(); flash('Too slow!'); }
+  const touching = L.tapTarget(app.turn);
+  if (touching >= 0 && touching !== before.touching) { juice.sfx.ping(); refreshPrompt(); }
+  else if (touching < 0 && before.touching >= 0) refreshPrompt();
   if (app.flash && app.flash.until <= app.t) { app.flash = null; refreshPrompt(); }
-  juice.humSet(steer, app.turn.touching >= 0);
+  juice.humSet(steer, touching >= 0);
   if (app.turn.phase === 'done') resolve();
 }
 
 function humanTap() {
-  if (L.tapArmed(app.turn)) doTap();
+  if (app.state === 'aim' && L.tapArmed(app.turn)) doTap();
 }
 
 function doTap() {
@@ -300,24 +420,25 @@ function puff(at) {
 
 function resolveLine(outcome, side) {
   const who = sideName(side);
-  if (outcome.kind === 'hit') return vsBots() && side === 'enemy' ? 'The bots bonked one of yours!' : `${who} bonked a blip!`;
+  if (outcome.kind === 'hit') return vsBots() && side === 'enemy' ? 'The bots bonked one of yours!' : app.mode === 'campaign' ? 'Bonked a blip!' : `${who} bonked a blip!`;
   if (outcome.cause === 'hole') return 'A gobbler ate the line';
-  if (outcome.cause === 'edge' && app.turn.slipped > 0) return 'Too slow! Tap while the blip glows';
+  if (outcome.cause === 'edge' && app.turn.slipped > 0) return 'Too slow! Bonk while the blip glows';
   if (outcome.cause === 'edge') return 'The line ran off the edge';
-  return 'Tapped too soon. No blip under the tip';
+  return 'Bonked too soon. No blip under the tip';
 }
 
 function resolve() {
   const { outcome, side } = app.turn;
   juice.humStop();
+  app.world = L.settleTurn(app.world, app.turn);
+  if (app.mode === 'campaign') app.shots += 1;
   const slow = outcome.kind === 'miss' && outcome.cause === 'edge' && app.turn.slipped > 0;
   body.dataset.outcome = outcome.kind === 'hit' ? 'hit' : slow ? 'slow' : outcome.cause;
   body.dataset.turnSide = side;
-  app.ghosts[side] = app.turn.points.map((p) => ({ x: p.x, y: p.y }));
   const victimIsViewer = vsBots() && side === 'enemy';
   app.resolveText = resolveLine(outcome, side);
   if (outcome.kind === 'hit') {
-    if (side === 'player') app.bonks += 1;
+    if (side === 'player') app.bonks += outcome.indices.length;
     juice.sfx.hit();
     app.shake = reducedMotion() ? 0 : 1;
     app.shakePeak = app.shake;
@@ -331,16 +452,26 @@ function resolve() {
   refreshScores();
   app.timer = RESOLVE_TIME;
   setState('resolve');
+  saveRun(false, true);
 }
 
 function advance() {
+  app.turn = null;
+  if (app.mode === 'campaign') {
+    const level = C.LEVELS[app.level];
+    if (L.aliveIndices(app.world, 'enemy').length === 0) finishLevel(true);
+    else if (app.shots >= level.shots) finishLevel(false);
+    else { app.world = C.restockLevel(app.world, level); beginSide('player'); }
+    return;
+  }
   const lost = L.loser(app.world);
   if (lost) { finishRound(lost); return; }
+  if (!app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount, 7919)) >>> 0);
   const next = L.opponent(app.turnSide);
   app.turnCount += 1;
-  app.turn = null;
   if (app.mode === 'pvp') handoff(next, `Your turn, ${sideName(next)}. Grab the phone!`, () => beginSide(next));
   else beginSide(next);
+  saveRun();
 }
 
 function paintTally(prefix) {
@@ -350,7 +481,7 @@ function paintTally(prefix) {
   $(`${prefix}-them`).textContent = String(app.match.wins.enemy);
 }
 
-const matchLabel = () => (app.daily ? `Daily Board ${app.daily}` : 'Best of five');
+const matchLabel = () => (app.daily ? `Daily Board ${app.daily}` : `Best of ${app.match.rounds}`);
 
 function finishRound(lost) {
   const winner = L.opponent(lost);
@@ -364,13 +495,15 @@ function finishRound(lost) {
   if (app.daily && app.dailyScored) saveDaily(L.updateDaily(loadDaily(), app.daily, { score: `${app.match.wins.player}-${app.match.wins.enemy}`, rounds: app.match.history.length, bonks: app.bonks }));
   if (app.match.winner) { finishMatch(); return; }
   const viewerWon = !vsBots() || winner === 'player';
-  $('round-kicker').textContent = `Round ${round} of ${L.MATCH.rounds}`;
+  $('round-kicker').textContent = `Round ${round} of ${app.match.rounds}`;
   $('round-title').textContent = vsBots() ? (winner === 'player' ? 'Round to you!' : 'Bots take this one!') : `Round to ${sideName(winner)}!`;
-  $('round-text').textContent = `Bonked in ${app.turnCount} turn${app.turnCount === 1 ? '' : 's'}. First to ${L.MATCH.toWin} rounds wins!`;
+  $('round-text').textContent = `Bonked in ${app.turnCount} turn${app.turnCount === 1 ? '' : 's'}. First to ${app.match.toWin} rounds wins!`;
   $('round-blip').querySelector('use').setAttribute('href', blipSymbol(winner));
   paintTally('round');
   if (viewerWon) juice.sfx.win(); else juice.sfx.lose();
   app.timer = DEMO_ROUND_PAUSE;
+  app.placedRound = false;
+  saveRun();
   setState('round');
 }
 
@@ -386,8 +519,10 @@ function buildRain() {
 
 function finishMatch() {
   const winner = app.match.winner;
+  dropRun();
   body.dataset.result = winner === 'player' ? 'win' : 'lose';
   const viewerWon = !vsBots() || winner === 'player';
+  if (vsBots() && winner === 'player') writeJSON(STORE.stats, Wd.recordWin(readJSON(STORE.stats), true));
   $('over-kicker').textContent = matchLabel();
   $('over-title').textContent = vsBots() ? (winner === 'player' ? 'You win the match!' : 'Bots win the match!') : `${sideName(winner)} wins the match!`;
   $('over-text').textContent = viewerWon ? 'What a bonkfest! One more?' : 'So close! Shake it off and go again.';
@@ -416,6 +551,45 @@ function handoff(side, text, then) {
   setState('handoff');
 }
 
+function startLevel(index) {
+  const level = C.LEVELS[index];
+  closeDailyIfOpen();
+  app.mode = 'campaign';
+  body.dataset.mode = 'campaign';
+  resetMatchView();
+  app.level = index;
+  app.shots = 0;
+  app.daily = null;
+  app.freshMatch = false;
+  app.setup = R.effectiveSetup('campaign', null, C.levelSetup(level));
+  app.match = L.newMatch();
+  app.world = C.levelWorld(level);
+  app.rand = L.rng(index + 1);
+  app.turnCount = 1;
+  $('restart-btn').hidden = false;
+  $('quit-btn').textContent = 'Back to puzzles';
+  body.dataset.level = String(index);
+  refreshScores();
+  beginSide('player');
+  toast(`Puzzle ${index + 1}: ${level.hint}`, 'note');
+}
+
+function finishLevel(cleared) {
+  const level = C.LEVELS[app.level];
+  const stars = cleared ? C.starsFor(level, app.shots) : 0;
+  if (cleared) writeJSON(STORE.campaign, C.recordLevel(loadProgress(), app.level, stars));
+  body.dataset.result = cleared ? 'win' : 'lose';
+  [...$('level-stars').children].forEach((s, i) => s.classList.toggle('on', i < stars));
+  $('level-stars').setAttribute('aria-label', `${stars} of 3 stars`);
+  $('level-kicker').textContent = `Puzzle ${app.level + 1}: ${level.name}`;
+  $('level-title').textContent = cleared ? (stars === 3 ? 'Perfect bonk!' : 'Puzzle cleared!') : 'Out of shots!';
+  $('level-text').textContent = cleared ? `Bonked them all in ${app.shots} shot${app.shots === 1 ? '' : 's'}. Par is ${level.par}.` : `${level.hint} Have another go!`;
+  const next = app.level + 1 < C.LEVELS.length && R.levelOption(app.level + 1, loadProgress()).enabled;
+  $('level-next').hidden = !next;
+  if (cleared) juice.sfx.win(); else juice.sfx.lose();
+  setState('levelover');
+}
+
 function update(dt) {
   app.t += dt;
   app.shake = Math.max(0, app.shake - dt * 2.5);
@@ -426,14 +600,19 @@ function update(dt) {
     if (!p.float) p.vy += 520 * dt;
     p.rot += p.vr * dt;
   }
+  app.ramp = L.rampSteer(app.ramp, app.state === 'aim' ? touchSteer() : 0, dt);
   if (app.state === 'aim') advanceTrace(dt, steerInput());
   else if (app.state === 'ai') {
-    if (!app.turn) {
-      app.aiDelay -= dt;
-      if (app.aiDelay <= 0) launch(app.plan.baseIndex);
-    } else if (app.turn.phase === 'trace') {
-      const cmd = L.aiInput(app.world, app.turn, app.plan);
-      if (cmd.tap) doTap(); else advanceTrace(dt, cmd.steer);
+    app.aiAcc = (app.aiAcc ?? 0) + dt;
+    while (app.aiAcc >= AI_STEP && app.state === 'ai') {
+      app.aiAcc -= AI_STEP;
+      if (!app.turn) {
+        app.aiDelay -= AI_STEP;
+        if (app.aiDelay <= 0) launch(app.plan.baseIndex);
+      } else if (app.turn.phase === 'trace') {
+        const cmd = L.aiInput(app.world, app.turn, app.plan);
+        if (cmd.tap) doTap(); else advanceTrace(AI_STEP, cmd.steer);
+      }
     }
   } else if (app.state === 'resolve') {
     app.timer -= dt;
@@ -445,12 +624,13 @@ function update(dt) {
   if (app.state === 'calibrate') refreshLevel();
 }
 
-function currentGhost() {
-  if (!['select', 'aim', 'ai'].includes(app.state)) return null;
-  const points = app.ghosts[app.turnSide];
-  if (!points) return null;
-  return { points, side: app.turnSide, until: app.turn ? app.turn.travelled : null };
+function wornOutfit() {
+  if (app.mode === 'demo') return null;
+  const outfit = Wd.outfitById(settings.outfit);
+  return R.outfitOption(outfit, loadStatsCached()).enabled ? { side: 'player', id: outfit.id } : null;
 }
+let statsCache = null;
+const loadStatsCached = () => (statsCache ??= loadStats());
 
 function render() {
   const showWorld = app.world && BOARD_STATES.has(app.state);
@@ -464,15 +644,29 @@ function render() {
     particles: app.particles,
     place: app.state === 'place' ? app.place : null,
     select: app.state === 'select' ? app.select : null,
-    ghost: showWorld ? currentGhost() : null,
     hideSide: app.mode === 'pvp' && app.place ? L.opponent(app.place.side) : null,
     tapLabel: app.state === 'aim',
     tapGuide: settings.tapGuide,
+    outfit: wornOutfit(),
   });
-  if (app.state === 'aim') $('tiltknob').style.transform = `translateX(${steerInput() * 62}px)`;
+  const steer = app.state === 'aim' ? steerInput() : 0;
+  $('glow-left').hidden = steer >= 0;
+  $('glow-right').hidden = steer <= 0;
+  const hint = app.state === 'aim' && app.t < app.steerHintUntil;
+  $('steer-hint').hidden = !hint;
+  if (hint) {
+    const box = $('app').getBoundingClientRect();
+    const y = renderer.toScreen({ x: 0, y: (L.ZONES.holes.top + L.ZONES.holes.bottom) / 2 }, false).y - box.top - $('app').clientTop;
+    for (const [id, f] of [['hint-left', 0.25], ['hint-right', 0.75]]) Object.assign($(id).style, { left: `${f * 100}%`, top: `${y}px` });
+  }
+  if (app.state === 'aim') {
+    $('tiltmeter').hidden = !tiltSteering();
+    $('tiltknob').style.transform = `translateX(${steer * 62}px)`;
+    refreshBonk();
+  }
 }
 
-function onPress(p, pointerId) {
+function onPress(p, pointerId, clientX) {
   if (app.state === 'place') {
     const { bases, side } = app.place;
     const i = L.baseAt(bases, p, 10);
@@ -489,10 +683,19 @@ function onPress(p, pointerId) {
     const own = app.world.bases[app.turnSide];
     const i = L.baseAt(own.map((b) => (b.alive ? b : { ...b, r: -999 })), p, 22);
     if (i >= 0) launch(i);
-  } else if (app.state === 'aim') humanTap();
+  } else if (app.state === 'aim') {
+    fieldTouches.set(pointerId, fieldHalf(clientX));
+    canvas.setPointerCapture?.(pointerId);
+  }
 }
 
-function onDrag(p) {
+function fieldHalf(clientX) {
+  const box = $('app').getBoundingClientRect();
+  return clientX < box.left + box.width / 2 ? -1 : 1;
+}
+
+function onDrag(p, pointerId, clientX) {
+  if (app.state === 'aim' && fieldTouches.has(pointerId)) { fieldTouches.set(pointerId, fieldHalf(clientX)); return; }
   const drag = app.place?.drag;
   if (app.state !== 'place' || !drag) return;
   const c = L.clampToZone({ x: p.x + drag.dx, y: p.y + drag.dy }, app.place.side, app.world.baseR);
@@ -514,24 +717,25 @@ function onRelease() {
   refreshPrompt();
 }
 
-const canvasPointers = new Set();
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  const extra = app.state === 'aim' && canvasPointers.size > 0;
-  canvasPointers.add(e.pointerId);
-  if (extra) return;
-  onPress(renderer.toWorld(e.clientX, e.clientY, app.flip), e.pointerId);
+  onPress(renderer.toWorld(e.clientX, e.clientY, app.flip), e.pointerId, e.clientX);
 });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, (e) => canvasPointers.delete(e.pointerId));
-canvas.addEventListener('pointermove', (e) => onDrag(renderer.toWorld(e.clientX, e.clientY, app.flip)));
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, (e) => fieldTouches.delete(e.pointerId));
+canvas.addEventListener('pointermove', (e) => onDrag(renderer.toWorld(e.clientX, e.clientY, app.flip), e.pointerId, e.clientX));
 canvas.addEventListener('pointerup', onRelease);
 canvas.addEventListener('pointercancel', onRelease);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('pointerdown', () => juice.unlock(), { capture: true });
 document.addEventListener('click', (e) => { if (e.target.closest('.btn, .icon-btn')) juice.sfx.click(); });
 
+$('bonk-btn').addEventListener('pointerdown', (e) => { e.preventDefault(); humanTap(); });
+$('bonk-btn').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); humanTap(); } });
+$('bonk-btn').addEventListener('contextmenu', (e) => e.preventDefault());
+
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if (R.backTarget(app.state, backContext())) { e.preventDefault(); goBack(); } return; }
   if (!GAME_STATES.has(app.state)) return;
-  if (e.key === 'Escape') { openPause(); return; }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     keys.add(e.key);
@@ -569,47 +773,70 @@ window.addEventListener('devicemotion', (e) => {
   tilt.motionAt = performance.now();
 });
 
-for (const side of ['left', 'right']) {
-  const pad = $(`pad-${side}`);
-  const release = () => { pads[side] = false; pad.classList.remove('held'); };
-  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture?.(e.pointerId); pads[side] = true; pad.classList.add('held'); });
-  pad.addEventListener('pointerup', release);
-  pad.addEventListener('pointercancel', release);
-  pad.addEventListener('lostpointercapture', release);
-  pad.addEventListener('contextmenu', (e) => e.preventDefault());
-}
-
-async function ensureMotion() {
+async function requestMotion() {
   for (const Api of [globalThis.DeviceOrientationEvent, globalThis.DeviceMotionEvent]) {
     try { if (typeof Api?.requestPermission === 'function') await Api.requestPermission(); } catch { }
   }
+}
+
+async function prepareToPlay() {
+  if (settings.tiltSteer) await requestMotion();
   try { await screen.orientation?.lock?.('portrait'); } catch { }
 }
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   keys.clear();
-  pads.left = false;
-  pads.right = false;
-  openPause();
+  fieldTouches.clear();
+  if (GAME_STATES.has(app.state)) openPause();
   juice.suspend();
 });
 
 function openPause() {
-  if (!GAME_STATES.has(app.state)) return;
+  if (!PAUSABLE.has(app.state)) return;
   app.resumeState = app.state;
   juice.humStop();
   keys.clear();
   setState('paused');
 }
 
-$('pause-btn').addEventListener('click', openPause);
-$('resume-btn').addEventListener('click', () => {
+function resume() {
+  if (app.state !== 'paused') return;
   setState(app.resumeState);
   if (app.turn && app.turn.phase === 'trace') juice.humStart();
-});
-$('restart-btn').addEventListener('click', () => startMatch(app.mode));
-$('quit-btn').addEventListener('click', toMenu);
+}
+
+function leaveMatch() {
+  closeDailyIfOpen();
+  juice.humStop();
+  app.world = null;
+  app.turn = null;
+  app.place = null;
+  app.flip = false;
+}
+
+const backContext = () => ({ tutReturn: app.tutReturn, calibReturn: app.calibReturn, freshMatch: app.freshMatch, mode: app.mode });
+
+/** Performs the Back rule for the current state, from a Back button, Escape or the browser back gesture. */
+function goBack() {
+  const target = R.backTarget(app.state, backContext());
+  if (!target) return;
+  if (app.state === 'tutorial') { settings = { ...settings, tutorialSeen: true }; saveSettings(); }
+  if (app.state === 'calibrate') { settings = { ...settings, calibrated: true }; saveSettings(); }
+  if (target === 'menu') toMenu();
+  else if (target === 'settings') openSettings();
+  else if (target === 'setup') { leaveMatch(); openSetup(app.mode === 'campaign' || app.mode === 'demo' ? 'ai' : app.mode); }
+  else if (target === 'campaign') { leaveMatch(); openCampaign(); }
+  else if (target === 'paused') openPause();
+  else if (target === 'resume') resume();
+}
+for (const btn of document.querySelectorAll('[data-back]')) btn.addEventListener('click', goBack);
+$('place-back').addEventListener('click', goBack);
+
+$('pause-btn').addEventListener('click', openPause);
+$('resume-btn').addEventListener('click', resume);
+$('restart-btn').addEventListener('click', () => (app.mode === 'campaign' ? startLevel(app.level) : startMatch(app.mode)));
+$('quit-btn').addEventListener('click', () => (app.mode === 'campaign' ? (leaveMatch(), openCampaign()) : toMenu()));
 $('again-btn').addEventListener('click', () => startMatch(app.mode));
 $('menu-btn').addEventListener('click', toMenu);
 $('next-round').addEventListener('click', startRound);
@@ -622,13 +849,9 @@ $('shuffle-btn').addEventListener('click', () => {
 });
 $('clear-btn').addEventListener('click', () => { app.place.bases = []; refreshPrompt(); });
 $('ready-btn').addEventListener('click', finishPlacement);
-
-function loadDaily() {
-  try { const v = JSON.parse(localStorage.getItem(DAILY_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
-}
-function saveDaily(store) {
-  try { localStorage.setItem(DAILY_KEY, JSON.stringify(store)); } catch { }
-}
+$('level-next').addEventListener('click', () => startLevel(app.level + 1));
+$('level-retry').addEventListener('click', () => startLevel(app.level));
+$('level-list').addEventListener('click', () => { leaveMatch(); openCampaign(); });
 
 async function shareDaily() {
   const entry = loadDaily()[app.daily];
@@ -657,38 +880,295 @@ function shortDate(key) {
   return `${MONTHS[m - 1]} ${d}`;
 }
 
+/** Saves the scored daily run in progress so a reload or a killed app resumes it; midTurn marks a launched shot. */
+function saveRun(midTurn = false, finished = false) {
+  if (app.mode !== 'daily' || !app.daily || !app.dailyScored) return;
+  if (!stillOwner()) { lostRun(); return; }
+  const turnSide = finished ? L.opponent(app.turnSide) : app.turnSide;
+  const turnCount = finished ? app.turnCount + 1 : app.turnCount;
+  writeJSON(STORE.run, {
+    date: app.daily, owner: sessionId, beat: Date.now(), scored: true, match: app.match, bonks: app.bonks, matchSeed: app.matchSeed, setup: app.setup,
+    round: { seed: app.roundSeedValue, world: app.placedRound ? app.world : null, turnSide, turnCount }, midTurn,
+  });
+}
+
+/** True while no other page has taken over this tab's daily run. */
+function stillOwner() {
+  const run = readJSON(STORE.run);
+  return !run || run.owner === sessionId;
+}
+
+/** Another tab took the daily run over: this tab steps back to the menu without touching the scored entry. */
+function lostRun() {
+  if (app.mode !== 'daily' || !app.dailyScored) return;
+  app.dailyScored = false;
+  toMenu();
+  toast('Continued in another tab. This tab is back at the menu.', 'note');
+}
+
+function dropRun() {
+  try { if (readJSON(STORE.run)?.owner === sessionId) localStorage.removeItem(STORE.run); } catch { }
+}
+
+function heartbeat(beat = Date.now()) {
+  if (app.mode !== 'daily' || !app.dailyScored) return;
+  const run = readJSON(STORE.run);
+  if (run && run.owner !== sessionId) { lostRun(); return; }
+  if (run) writeJSON(STORE.run, { ...run, beat });
+}
+setInterval(() => heartbeat(), L.DAILY_RUN.beatMs);
+window.addEventListener('pagehide', () => heartbeat(0));
+window.addEventListener('pageshow', (e) => { if (e.persisted) heartbeat(); });
+window.addEventListener('storage', (e) => {
+  if (e.key !== STORE.run || app.mode !== 'daily' || !app.dailyScored) return;
+  let run = null;
+  try { run = JSON.parse(e.newValue ?? 'null'); } catch { }
+  if (run && run.owner !== sessionId) lostRun();
+});
+
+/** Picks a saved daily run back up: the same match, board and turn; a shot that was in flight counts as a miss. */
+function resumeDaily(run) {
+  app.mode = 'daily';
+  body.dataset.mode = 'daily';
+  resetMatchView();
+  app.setup = run.setup;
+  app.match = run.match;
+  app.bonks = run.bonks;
+  app.daily = run.date;
+  app.dailyScored = true;
+  app.dailyBegun = true;
+  app.matchSeed = run.matchSeed;
+  $('restart-btn').hidden = true;
+  $('quit-btn').textContent = 'Back to menu';
+  writeJSON(STORE.run, { ...run, owner: sessionId, beat: Date.now() });
+  if (!run.round.world) { startRound(); toast('Welcome back! Your Daily run continues.', 'note'); return; }
+  app.world = run.round.world;
+  app.roundSeedValue = run.round.seed;
+  app.turnCount = run.round.turnCount;
+  app.placedRound = true;
+  app.freshMatch = false;
+  app.rand = L.rng((run.round.seed ^ 0x9e3779b9 ^ Math.imul(run.round.turnCount, 2654435761)) >>> 0);
+  body.dataset.round = String(L.roundNumber(app.match));
+  refreshScores();
+  const lost = L.loser(app.world);
+  if (lost) { app.turnSide = L.opponent(run.round.turnSide); finishRound(lost); return; }
+  if (!run.midTurn && !app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount - 1, 7919)) >>> 0);
+  const side = run.midTurn ? L.opponent(run.round.turnSide) : run.round.turnSide;
+  if (run.midTurn) app.turnCount += 1;
+  beginSide(side);
+  saveRun();
+  toast(run.midTurn ? 'Welcome back! The shot in flight counted as a miss.' : 'Welcome back! Your Daily run continues.', 'note');
+}
+
 function closeDailyIfOpen() {
   if (!app.daily || !app.dailyScored) return;
+  dropRun();
   saveDaily(L.closeDaily(loadDaily(), app.daily));
   app.dailyScored = false;
 }
 
 function toMenu() {
-  closeDailyIfOpen();
-  juice.humStop();
-  app.world = null;
-  app.turn = null;
-  app.flip = false;
-  $('diff-chip').textContent = settings.difficulty[0].toUpperCase() + settings.difficulty.slice(1);
-  const today = L.dateKey(new Date());
-  const done = loadDaily()[today];
-  $('daily-chip').textContent = !done ? shortDate(today) : done.status === 'playing' ? 'In play' : `${done.result === 'win' ? 'Won' : 'Lost'} ${done.score}`;
+  leaveMatch();
+  statsCache = null;
+  $('diff-chip').textContent = setups.ai.difficulty[0].toUpperCase() + setups.ai.difficulty.slice(1);
+  const done = loadDaily()[today()];
+  $('daily-chip').textContent = !done ? shortDate(today()) : done.status === 'playing' ? 'In play' : `${done.result === 'win' ? 'Won' : 'Lost'} ${done.score}`;
   setState('menu');
 }
 
 async function play(mode) {
-  if (app.starting || app.state !== 'menu') return;
+  if (app.starting || app.state !== 'setup' || app.setupMode !== mode) return;
   app.starting = true;
   try {
-    await ensureMotion();
-    if (app.state === 'menu') startMatch(mode);
+    await prepareToPlay();
+    if (app.state !== 'setup' || app.setupMode !== mode) return;
+    if (mode === 'daily' && L.dateKey(new Date()) !== L.dateKey(app.setupDate)) {
+      app.setupDate = new Date();
+      app.setupDraft = R.dailySetup(app.setupDate);
+      paintSetup();
+      setTimeout(() => toast('A new Daily Board just arrived! You are playing today\'s.', 'note'), 300);
+    }
+    startMatch(mode, app.setupDate);
   } finally {
     app.starting = false;
   }
 }
-for (const [id, mode] of [['play-ai', 'ai'], ['play-pvp', 'pvp'], ['play-daily', 'daily']]) $(id).addEventListener('click', () => play(mode));
+for (const [id, mode] of [['play-ai', 'ai'], ['play-pvp', 'pvp'], ['play-daily', 'daily']]) $(id).addEventListener('click', () => openSetup(mode));
 $('open-tutorial').addEventListener('click', () => openTutorial('menu'));
 $('open-settings').addEventListener('click', openSettings);
+$('open-campaign').addEventListener('click', openCampaign);
+$('open-wardrobe').addEventListener('click', openWardrobe);
+
+const setupForm = $('setup-form');
+const setupFormat = {
+  holeSize: (v) => ['tiny', 'small', 'medium', 'big', 'huge'][Math.min(4, Math.floor((v - 8) / 4))] + ` ${v}`,
+  holeCount: (v) => (v === 0 ? 'none' : String(v)),
+  baseSize: (v) => ['tiny', 'small', 'medium', 'chunky', 'chonky'][Math.min(4, Math.floor((v - 16) / 4))] + ` ${v}`,
+  baseCount: (v) => String(v),
+};
+for (const [name, spec] of Object.entries(R.NUMBERS)) Object.assign(setupForm.elements[name], { min: spec.min, max: spec.max, step: spec.step });
+for (const c of document.querySelectorAll('canvas[data-power]')) drawPowerPreview(c, c.dataset.power);
+
+function openSetup(mode) {
+  app.setupMode = mode;
+  app.setupDate = new Date();
+  app.setupDraft = mode === 'daily' ? R.dailySetup(app.setupDate) : setups[mode];
+  app.mode = mode;
+  paintSetup();
+  setState('setup');
+  $('setup').scrollTop = 0;
+  scrolled($('setup'));
+}
+
+function paintSetup() {
+  const mode = app.setupMode;
+  const draft = app.setupDraft;
+  $('setup-title').textContent = SETUP_TITLES[mode];
+  const lock = R.setupOption('theme', mode, draft);
+  $('setup-lock').hidden = !lock.locked;
+  $('setup-lock').textContent = lock.reason ?? '';
+  for (const el of setupForm.querySelectorAll('[data-opt]')) {
+    const key = el.dataset.opt;
+    const a = R.setupOption(key, mode, draft);
+    el.hidden = !a.offered;
+    el.classList.toggle('is-off', !a.enabled);
+    el.dataset.enabled = String(a.enabled);
+    for (const input of el.querySelectorAll('input')) {
+      input.disabled = !a.enabled;
+      if (input.type === 'radio') input.checked = String(draft[key]) === input.value;
+      else if (input.type === 'checkbox') input.checked = Boolean(draft[key]) && a.enabled;
+      else input.value = draft[key];
+    }
+    const why = setupForm.querySelector(`[data-why="${key}"]`);
+    if (why) { why.hidden = !a.offered || a.enabled || a.locked; why.textContent = a.reason ?? ''; }
+  }
+  for (const [k, f] of Object.entries(setupFormat)) $(`out-${k}`).textContent = f(draft[k]);
+  $('theme-note').textContent = THEME_NOTES[draft.theme];
+  const { notes } = L.createWorld(20261128, R.boardFor(draft));
+  $('fit-note').hidden = notes.length === 0;
+  $('fit-note').textContent = `Heads up: ${notes.join(' ')} We'll adjust automatically.`;
+  const surprise = R.setupAction('surprise', mode);
+  $('surprise-btn').disabled = !surprise.enabled;
+  $('surprise-btn').hidden = !surprise.enabled;
+  const summary = mode === 'daily';
+  setupForm.hidden = summary;
+  $('daily-summary').hidden = !summary;
+  if (summary) {
+    const label = (list, v) => list.find(([k]) => String(k) === String(v))?.[1] ?? String(v);
+    const rows = [
+      ['Bot brains', label([['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], draft.difficulty)],
+      ['Board theme', label([['meadow', 'Meadow'], ['ice', 'Ice'], ['windy', 'Windy']], draft.theme)],
+      ['Rounds', `Best of ${draft.rounds}`],
+      ['Line speed', label([['slow', 'Chill'], ['normal', 'Normal'], ['fast', 'Zoom']], draft.tracerSpeed)],
+      ['Gobblers', `${draft.holeCount}, ${draft.gobblerMove === 'off' ? 'standing still' : `moving ${draft.gobblerMove}`}`],
+      ['Blips per team', String(draft.baseCount)],
+      ['Power-ups', R.powerKindsFor(draft).map((k) => k[0].toUpperCase() + k.slice(1)).join(', ') || 'Off'],
+    ];
+    $('daily-summary').replaceChildren(...rows.flatMap(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; return [dt, dd]; }));
+  }
+}
+
+function readSetupForm() {
+  const mode = app.setupMode;
+  if (R.setupAction('surprise', mode).reason) { paintSetup(); return; }
+  const raw = { ...app.setupDraft };
+  for (const key of R.SETUP_KEYS) {
+    const el = setupForm.elements[key];
+    if (!el || !R.setupOption(key, mode, app.setupDraft).enabled) continue;
+    raw[key] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  app.setupDraft = R.clampSetup(raw);
+  setups[mode] = app.setupDraft;
+  saveSetups();
+  paintSetup();
+}
+setupForm.addEventListener('input', readSetupForm);
+setupForm.addEventListener('change', readSetupForm);
+setupForm.addEventListener('submit', (e) => e.preventDefault());
+$('surprise-btn').addEventListener('click', () => {
+  const mode = app.setupMode;
+  if (!R.setupAction('surprise', mode).enabled) return;
+  app.setupDraft = R.surpriseSetup(L.rng((Date.now() ^ (app.t * 1e6)) >>> 0), app.setupDraft);
+  setups[mode] = app.setupDraft;
+  saveSetups();
+  paintSetup();
+  toast('Surprise! Fresh mix ready.', 'note');
+});
+$('start-btn').addEventListener('click', () => play(app.setupMode));
+
+function scrolled(el) {
+  el.classList.toggle('at-end', el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+}
+for (const id of ['settings', 'setup']) $(id).addEventListener('scroll', () => scrolled($(id)), { passive: true });
+
+function openCampaign() {
+  const progress = loadProgress();
+  $('campaign-stars').textContent = `${C.totalStars(progress)} of ${C.MAX_STARS} stars`;
+  $('levels').replaceChildren(...C.LEVELS.map((level, i) => {
+    const open = R.levelOption(i, progress);
+    const tile = document.createElement('button');
+    tile.className = 'level-tile';
+    tile.dataset.level = String(i);
+    tile.setAttribute('aria-disabled', String(!open.enabled));
+    tile.setAttribute('aria-label', open.enabled ? `Puzzle ${i + 1}, ${level.name}, ${progress.stars[i]} of 3 stars` : `Puzzle ${i + 1} locked. ${open.reason}`);
+    const num = document.createElement('b');
+    num.textContent = String(i + 1);
+    const stars = document.createElement('span');
+    stars.className = 'tile-stars';
+    if (open.enabled) stars.innerHTML = [0, 1, 2].map((k) => `<span class="${k < progress.stars[i] ? 'on' : ''}">${k < progress.stars[i] ? '★' : '☆'}</span>`).join('');
+    else stars.textContent = 'Locked';
+    tile.append(num, stars);
+    tile.addEventListener('click', () => {
+      const now = R.levelOption(i, loadProgress());
+      if (!now.enabled) { toast(now.reason, 'note'); return; }
+      prepareToPlay().then(() => { if (app.state === 'campaign') startLevel(i); });
+    });
+    return tile;
+  }));
+  setState('campaign');
+  $('campaign').scrollTop = 0;
+}
+
+function openWardrobe() {
+  statsCache = null;
+  const stats = loadStatsCached();
+  $('wardrobe-sub').textContent = `${stats.stars} ★, ${stats.wins} win${stats.wins === 1 ? '' : 's'}`;
+  $('outfits').replaceChildren(...Wd.OUTFITS.map((outfit) => {
+    const open = R.outfitOption(outfit, stats);
+    const card = document.createElement('button');
+    card.className = 'outfit-card';
+    card.dataset.outfit = outfit.id;
+    const worn = settings.outfit === outfit.id || (outfit.id === 'none' && !wornOutfitId());
+    card.setAttribute('aria-pressed', String(open.enabled && worn));
+    card.setAttribute('aria-disabled', String(!open.enabled));
+    const preview = document.createElement('canvas');
+    preview.width = 96;
+    preview.height = 96;
+    preview.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('b');
+    name.textContent = outfit.name;
+    const status = document.createElement('span');
+    status.className = 'outfit-status';
+    status.textContent = !open.enabled ? open.short : worn ? 'Wearing it!' : 'Tap to wear';
+    card.append(preview, name, status);
+    if (!open.enabled) {
+      const pill = document.createElement('span');
+      pill.className = 'outfit-progress';
+      pill.textContent = open.progress;
+      card.append(pill);
+    }
+    card.addEventListener('click', () => {
+      if (!open.enabled) { toast(open.reason, 'note'); return; }
+      settings = { ...settings, outfit: outfit.id };
+      saveSettings();
+      openWardrobe();
+    });
+    return card;
+  }));
+  setState('wardrobe');
+  for (const card of $('outfits').children) drawBlipPreview(card.querySelector('canvas'), 'player', card.dataset.outfit);
+}
+const wornOutfitId = () => { const o = Wd.outfitById(settings.outfit); return R.outfitOption(o, loadStatsCached()).enabled && o.id !== 'none' ? o.id : null; };
 
 const carousel = $('carousel');
 const cards = [...carousel.children];
@@ -722,6 +1202,7 @@ carousel.addEventListener('scroll', () => {
 
 function openTutorial(returnTo) {
   app.tutReturn = returnTo;
+  $('tut-back').textContent = returnTo === 'settings' ? '◀ Settings' : '◀ Menu';
   setState('tutorial');
   tutIndex = 0;
   carousel.scrollLeft = 0;
@@ -731,71 +1212,67 @@ function openTutorial(returnTo) {
 function finishTutorial() {
   settings = { ...settings, tutorialSeen: true };
   saveSettings();
-  if (!settings.calibrated) openCalibrate(app.tutReturn); else if (app.tutReturn === 'settings') openSettings(); else toMenu();
+  if (R.settingOption('calibrate', settings).enabled && !settings.calibrated) openCalibrate(app.tutReturn);
+  else if (app.tutReturn === 'settings') openSettings();
+  else toMenu();
 }
 
 $('tut-next').addEventListener('click', () => (tutIndex === cards.length - 1 ? finishTutorial() : goTut(tutIndex + 1)));
 $('tut-prev').addEventListener('click', () => goTut(tutIndex - 1));
-$('tut-skip').addEventListener('click', finishTutorial);
 
 const form = $('settings-form');
-const TOGGLES = ['tapGuide', 'sound', 'vibration'];
-const formatters = {
-  holeSize: (v) => ['tiny', 'small', 'medium', 'big', 'huge'][Math.min(4, Math.floor((v - 8) / 4))] + ` ${v}`,
-  holeCount: (v) => String(v),
-  baseSize: (v) => ['tiny', 'small', 'medium', 'chunky', 'chonky'][Math.min(4, Math.floor((v - 16) / 4))] + ` ${v}`,
-  baseCount: (v) => String(v),
-  tiltSensitivity: (v) => `${v.toFixed(1)}×`,
-};
-
-for (const [name, spec] of Object.entries(L.SETTINGS_SPEC)) Object.assign(form.elements[name], { min: spec.min, max: spec.max, step: spec.step });
+const TOGGLES = ['tiltSteer', 'tapGuide', 'sound', 'vibration'];
+Object.assign(form.elements.tiltSensitivity, { min: L.SETTINGS_SPEC.tiltSensitivity.min, max: L.SETTINGS_SPEC.tiltSensitivity.max, step: L.SETTINGS_SPEC.tiltSensitivity.step });
 
 function paintSettings() {
-  for (const name of Object.keys(L.SETTINGS_SPEC)) {
-    form.elements[name].value = settings[name];
-    $(`out-${name}`).textContent = formatters[name](settings[name]);
-  }
-  form.elements.difficulty.value = settings.difficulty;
+  form.elements.tiltSensitivity.value = settings.tiltSensitivity;
+  $('out-tiltSensitivity').textContent = `${settings.tiltSensitivity.toFixed(1)}×`;
   for (const name of TOGGLES) form.elements[name].checked = settings[name];
-  const { notes } = L.createWorld(20261128, settings);
-  $('fit-note').hidden = notes.length === 0;
-  $('fit-note').textContent = `Heads up: ${notes.join(' ')} We'll adjust automatically.`;
+  const sens = R.settingOption('tiltSensitivity', settings);
+  const field = form.querySelector('[data-setting="tiltSensitivity"]');
+  field.classList.toggle('is-off', !sens.enabled);
+  field.dataset.enabled = String(sens.enabled);
+  form.elements.tiltSensitivity.disabled = !sens.enabled;
+  const why = form.querySelector('[data-why-setting="tiltSensitivity"]');
+  why.hidden = sens.enabled;
+  why.textContent = sens.reason ?? '';
+  const calib = R.settingOption('calibrate', settings);
+  $('open-calibrate').hidden = !calib.offered;
 }
 
 function readSettingsForm() {
+  const wasTilt = settings.tiltSteer;
   const raw = { ...settings };
-  for (const name of Object.keys(L.SETTINGS_SPEC)) raw[name] = form.elements[name].value;
-  raw.difficulty = form.elements.difficulty.value;
+  if (R.settingOption('tiltSensitivity', settings).enabled) raw.tiltSensitivity = form.elements.tiltSensitivity.value;
   for (const name of TOGGLES) raw[name] = form.elements[name].checked;
   settings = L.clampSettings(raw);
   saveSettings();
   paintSettings();
+  if (settings.tiltSteer && !wasTilt) { requestMotion(); toast('Tilt is on! Calibrate for comfy steering.', 'note'); }
 }
 
-form.addEventListener('input', readSettingsForm);
 form.addEventListener('change', readSettingsForm);
+form.elements.tiltSensitivity.addEventListener('input', readSettingsForm);
 form.addEventListener('submit', (e) => e.preventDefault());
-
-function settingsScrolled() {
-  const el = $('settings');
-  el.classList.toggle('at-end', el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
-}
-$('settings').addEventListener('scroll', settingsScrolled, { passive: true });
 
 function openSettings() {
   paintSettings();
   setState('settings');
   $('settings').scrollTop = 0;
-  settingsScrolled();
+  scrolled($('settings'));
 }
 
 $('close-settings').addEventListener('click', toMenu);
 $('reset-settings').addEventListener('click', () => {
-  settings = L.clampSettings({ tutorialSeen: true, calibrated: settings.calibrated, neutralTilt: settings.neutralTilt });
+  settings = L.clampSettings({ tutorialSeen: true, calibrated: settings.calibrated, neutralTilt: settings.neutralTilt, outfit: settings.outfit });
   saveSettings();
   paintSettings();
 });
-$('open-calibrate').addEventListener('click', async () => { await ensureMotion(); openCalibrate('settings'); });
+$('open-calibrate').addEventListener('click', async () => {
+  if (!R.settingOption('calibrate', settings).enabled) return;
+  await requestMotion();
+  openCalibrate('settings');
+});
 
 let calibOpenedAt = 0;
 function openCalibrate(returnTo) {
@@ -813,8 +1290,8 @@ function refreshLevel() {
   $('level-bubble').style.transform = `translateX(${offset * (width / 2 - 30)}px)`;
   if (!hasTilt() && performance.now() - calibOpenedAt > 1500 && $('calib-set').textContent !== 'Got it') {
     $('calib-text').textContent = touchDevice
-      ? 'No tilt reaching us. That happens without https or when motion access is off. No worries: hold the on-screen arrows to steer.'
-      : 'No tilt sensor found here. Steer with the ← and → keys.';
+      ? 'No tilt reaching us. That happens without https or when motion access is off. No worries: hold a side of the field to steer.'
+      : 'No tilt sensor found here. Steer with the ← and → keys or hold a side of the field.';
     $('calib-set').textContent = 'Got it';
   }
 }
@@ -827,7 +1304,7 @@ function leaveCalibrate() {
 
 $('calib-skip').addEventListener('click', leaveCalibrate);
 $('calib-set').addEventListener('click', async () => {
-  await ensureMotion();
+  await requestMotion();
   if (app.state !== 'calibrate') return;
   if (!hasTilt()) { leaveCalibrate(); return; }
   const samples = [];
@@ -835,10 +1312,12 @@ $('calib-set').addEventListener('click', async () => {
   const timer = setInterval(take, 40);
   $('calib-set').disabled = true;
   $('calib-skip').disabled = true;
+  for (const b of $('calibrate').querySelectorAll('[data-back]')) b.disabled = true;
   await new Promise((r) => setTimeout(r, 600));
   clearInterval(timer);
   $('calib-set').disabled = false;
   $('calib-skip').disabled = false;
+  for (const b of $('calibrate').querySelectorAll('[data-back]')) b.disabled = false;
   if (app.state !== 'calibrate') return;
   const avg = samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : currentLean() ?? 0;
   settings = L.clampSettings({ ...settings, neutralTilt: avg });
@@ -849,7 +1328,7 @@ $('calib-set').addEventListener('click', async () => {
 
 function resize() {
   renderer.resize();
-  if (app.state === 'settings') settingsScrolled();
+  for (const id of ['settings', 'setup']) if (app.state === id) scrolled($(id));
   $('rotate').hidden = !(window.innerWidth > window.innerHeight * 1.1 && 'ontouchstart' in window);
 }
 window.addEventListener('resize', resize);
@@ -858,10 +1337,11 @@ buildRain();
 
 window.wiggleBonk = Object.freeze({
   snapshot: () => JSON.parse(JSON.stringify({
-    state: app.state, mode: app.mode, flip: app.flip, turnSide: app.turnSide, world: app.world, place: app.place,
-    match: app.match, daily: app.daily, ghost: currentGhost() && { side: app.turnSide, length: L.pathLength(app.ghosts[app.turnSide]) },
-    shake: app.shake, shakePeak: app.shakePeak, matches: app.matches, bonks: app.bonks, armed: L.tapArmed(app.turn),
-    turn: app.turn && { side: app.turn.side, tip: L.tipOf(app.turn), heading: app.turn.heading, touching: app.turn.touching, phase: app.turn.phase, travelled: app.turn.travelled },
+    state: app.state, mode: app.mode, flip: app.flip, turnSide: app.turnSide, world: app.world, place: app.place, setup: app.setup, setupDraft: app.setupDraft,
+    sessionId, match: app.match, daily: app.daily, level: app.level, shots: app.shots, freshMatch: app.freshMatch, history: historyArmed,
+    shake: app.shake, shakePeak: app.shakePeak, matches: app.matches, bonks: app.bonks, armed: L.tapArmed(app.turn), steer: app.state === 'aim' ? steerInput() : 0,
+    turn: app.turn && { side: app.turn.side, tip: L.tipOf(app.turn), heading: app.turn.heading, touching: L.tapTarget(app.turn), phase: app.turn.phase, travelled: app.turn.travelled,
+      time: app.turn.time, shield: app.turn.shield, taken: app.turn.taken, twin: Boolean(app.turn.twin), frozen: app.turn.frozenAt !== null },
   })),
   drawn: () => JSON.parse(JSON.stringify(renderer.stats)),
   toScreen: (x, y) => renderer.toScreen({ x, y }, app.flip),
@@ -879,6 +1359,7 @@ function frame(now) {
 }
 
 if (demo) startMatch('demo');
+else if (bootAction === 'resume') resumeDaily(bootRun);
 else if (!settings.tutorialSeen) openTutorial('menu');
 else toMenu();
 requestAnimationFrame(frame);

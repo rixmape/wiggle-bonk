@@ -1,0 +1,180 @@
+/** Central rules table: match setup options, what each option and feature depends on, friendly reasons, effective setups per mode, unlocks and Back navigation. */
+import { DIFFICULTIES, THEMES, SPEEDS, MOVES, POWER_KINDS, BOARD_SPEC, ROUND_CHOICES, dailySeed } from './logic.js';
+
+export const MODES = ['ai', 'pvp', 'daily', 'campaign', 'demo'];
+export const BOT_MODES = new Set(['ai', 'daily', 'demo']);
+export const SETUP_MODES = ['ai', 'pvp', 'daily'];
+
+export const CHOICES = Object.freeze({
+  difficulty: DIFFICULTIES,
+  theme: THEMES,
+  rounds: ROUND_CHOICES,
+  tracerSpeed: Object.keys(SPEEDS),
+  gobblerMove: Object.keys(MOVES),
+});
+export const FLAGS = ['powerUps', ...POWER_KINDS];
+export const NUMBERS = BOARD_SPEC;
+export const SETUP_KEYS = [...Object.keys(CHOICES), ...FLAGS, ...Object.keys(NUMBERS)];
+
+export const DEFAULT_SETUP = Object.freeze({
+  difficulty: 'medium', theme: 'meadow', rounds: 5, tracerSpeed: 'normal', gobblerMove: 'off',
+  powerUps: true, shield: true, split: true, freeze: true,
+  ...Object.fromEntries(Object.entries(BOARD_SPEC).map(([k, s]) => [k, s.fallback])),
+});
+const OFF = Object.freeze({ gobblerMove: 'off', powerUps: false, shield: false, split: false, freeze: false });
+
+const LOCKS = Object.freeze({
+  daily: 'The Daily Board is the same for everyone today, so its setup is fixed.',
+  campaign: 'Each puzzle brings its own setup.',
+  demo: 'The demo picks its own setup.',
+});
+
+/** Every setup option with when it is offered at all and what it needs; needs returns a friendly reason when unmet. */
+export const SETUP_RULES = Object.freeze({
+  difficulty: { offered: (c) => BOT_MODES.has(c.mode), needs: () => null },
+  theme: { offered: () => true, needs: () => null },
+  rounds: { offered: (c) => c.mode !== 'campaign', needs: () => null },
+  tracerSpeed: { offered: () => true, needs: () => null },
+  gobblerMove: { offered: () => true, needs: (s) => (s.holeCount > 0 ? null : 'Add some gobblers to get them moving.') },
+  holeCount: { offered: () => true, needs: () => null },
+  holeSize: { offered: () => true, needs: (s) => (s.holeCount > 0 ? null : 'No gobblers to size. Add some first!') },
+  baseCount: { offered: () => true, needs: () => null },
+  baseSize: { offered: () => true, needs: () => null },
+  powerUps: { offered: () => true, needs: () => null },
+  shield: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : s.holeCount > 0 ? null : 'Shields block gobblers, and there are none.') },
+  split: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : null) },
+  freeze: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : s.holeCount > 0 && s.gobblerMove !== 'off' ? null : 'Freeze needs moving gobblers.') },
+});
+
+/** Device settings and features with what they need. */
+export const SETTING_RULES = Object.freeze({
+  tiltSensitivity: { offered: () => true, needs: (s) => (s.tiltSteer ? null : 'Turn on Tilt to steer first.') },
+  calibrate: { offered: (s) => s.tiltSteer, needs: (s) => (s.tiltSteer ? null : 'Calibration is only for Tilt to steer.') },
+});
+
+/** Actions on the setup screen and what they need. */
+export const ACTION_RULES = Object.freeze({
+  surprise: { needs: (c) => LOCKS[c.mode] ?? null },
+  start: { needs: () => null },
+});
+
+const pick = (list, v, fallback) => (list.includes(v) ? v : fallback);
+
+/** Valid setup draft from any untrusted input; keeps choices even when unavailable so they come back when their needs are met. */
+export function clampSetup(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const [k, list] of Object.entries(CHOICES)) out[k] = pick(list, k === 'rounds' ? Number(src[k]) : src[k], DEFAULT_SETUP[k]);
+  for (const k of FLAGS) out[k] = typeof src[k] === 'boolean' ? src[k] : DEFAULT_SETUP[k];
+  for (const [k, s] of Object.entries(NUMBERS)) {
+    const n = typeof src[k] === 'string' && src[k].trim() === '' ? NaN : Number(src[k]);
+    out[k] = Number.isFinite(n) ? Math.round(Math.min(s.max, Math.max(s.min, n))) : s.fallback;
+  }
+  return out;
+}
+
+/** Availability of one setup option for a mode and draft: offered (else hidden), enabled, locked, and a friendly reason when not enabled. */
+export function setupOption(key, mode, draft) {
+  const rule = SETUP_RULES[key];
+  if (!rule) throw new Error(`unknown setup option ${key}`);
+  const s = clampSetup(draft);
+  const ctx = { mode, setup: s };
+  if (!rule.offered(ctx)) return { offered: false, enabled: false, locked: false, reason: null };
+  if (LOCKS[mode]) return { offered: true, enabled: false, locked: true, reason: LOCKS[mode] };
+  const reason = rule.needs(s);
+  return { offered: true, enabled: !reason, locked: false, reason };
+}
+
+/** Availability of a setup screen action such as Surprise me. */
+export function setupAction(key, mode) {
+  const reason = ACTION_RULES[key].needs({ mode });
+  return { enabled: !reason, reason };
+}
+
+/** Availability of a device setting or feature such as calibration. */
+export function settingOption(key, settings) {
+  const rule = SETTING_RULES[key];
+  if (!rule) throw new Error(`unknown setting ${key}`);
+  if (!rule.offered(settings)) return { offered: false, enabled: false, reason: rule.needs(settings) };
+  const reason = rule.needs(settings);
+  return { offered: true, enabled: !reason, reason };
+}
+
+/** Setup with every unmet dependency switched off, so nothing unavailable can take effect. */
+export function applyNeeds(draft) {
+  let s = clampSetup(draft);
+  for (let pass = 0; pass < 3; pass++) {
+    for (const [k, rule] of Object.entries(SETUP_RULES)) if (Object.hasOwn(OFF, k) && rule.needs(s)) s = { ...s, [k]: OFF[k] };
+  }
+  return s;
+}
+
+/** The fixed Daily Board setup for a UTC date: the same for everyone, varied from day to day. */
+export function dailySetup(date) {
+  const seed = dailySeed(date);
+  return applyNeeds({ ...DEFAULT_SETUP, theme: THEMES[seed % THEMES.length], gobblerMove: (seed >>> 4) & 1 ? 'slow' : 'off', rounds: 5, difficulty: 'medium' });
+}
+
+/** Setup a match really plays with: daily and campaign bring their own, bot brains only count against bots, and unmet needs are switched off. */
+export function effectiveSetup(mode, draft, fixed = null) {
+  if (mode === 'daily' || mode === 'campaign' || mode === 'demo') return applyNeeds({ ...DEFAULT_SETUP, ...(fixed ?? {}) });
+  const s = applyNeeds(draft);
+  return BOT_MODES.has(mode) ? s : { ...s, difficulty: DEFAULT_SETUP.difficulty };
+}
+
+/** Power-up kinds that may drop on the board for an effective setup. */
+export const powerKindsFor = (setup) => POWER_KINDS.filter((k) => setup.powerUps && setup[k] && !SETUP_RULES[k].needs(setup));
+
+/** World board for an effective setup. */
+export function boardFor(setup) {
+  const s = applyNeeds(setup);
+  return { holeSize: s.holeSize, holeCount: s.holeCount, baseSize: s.baseSize, baseCount: s.baseCount, theme: s.theme, tracerSpeed: s.tracerSpeed, gobblerMove: s.gobblerMove, powerKinds: powerKindsFor(s) };
+}
+
+/** Random fun setup from a seeded generator, keeping bot brains; never offers anything unavailable. */
+export function surpriseSetup(rand, base = DEFAULT_SETUP) {
+  const any = (list) => list[Math.floor(rand() * list.length)];
+  const span = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
+  return applyNeeds({
+    ...clampSetup(base),
+    theme: any(CHOICES.theme), rounds: any(CHOICES.rounds), tracerSpeed: any(CHOICES.tracerSpeed), gobblerMove: any(CHOICES.gobblerMove),
+    powerUps: rand() < 0.8, shield: rand() < 0.75, split: rand() < 0.75, freeze: rand() < 0.75,
+    holeCount: span(3, 11), holeSize: span(10, 20), baseCount: span(2, 6), baseSize: span(18, 30),
+  });
+}
+
+/** Stars needed and wins needed to unlock a cosmetic, checked against saved progress. */
+export function outfitOption(outfit, stats) {
+  const stars = stats?.stars ?? 0;
+  const wins = stats?.wins ?? 0;
+  const need = outfit.unlock ?? {};
+  if ((need.stars ?? 0) > stars) return { enabled: false, reason: `Earn ${need.stars} puzzle stars to unlock. You have ${stars}.`, short: `Earn ${need.stars} stars`, progress: `${stars} / ${need.stars} ★` };
+  if ((need.wins ?? 0) > wins) return { enabled: false, reason: `Win ${need.wins} match${need.wins === 1 ? '' : 'es'} against the bots to unlock. You have ${wins}.`, short: `Win ${need.wins} vs bots`, progress: `${wins} / ${need.wins} wins` };
+  return { enabled: true, reason: null, short: null, progress: null };
+}
+
+/** A puzzle level is open once the one before it has at least one star. */
+export function levelOption(index, progress) {
+  if (index === 0) return { enabled: true, reason: null };
+  const prev = progress?.stars?.[index - 1] ?? 0;
+  return prev > 0 ? { enabled: true, reason: null } : { enabled: false, reason: `Clear puzzle ${index} first to unlock this one.` };
+}
+
+export const IN_MATCH = new Set(['select', 'aim', 'ai', 'resolve', 'handoff', 'round']);
+export const NO_BACK = new Set(['menu', 'boot']);
+
+/** Where Back goes from a state: screens return to the page they came from, play opens Pause, Pause resumes. */
+export function backTarget(state, ctx = {}) {
+  if (NO_BACK.has(state)) return null;
+  if (IN_MATCH.has(state)) return 'paused';
+  switch (state) {
+    case 'tutorial': return ctx.tutReturn === 'settings' ? 'settings' : 'menu';
+    case 'calibrate': return ctx.calibReturn === 'settings' ? 'settings' : 'menu';
+    case 'settings': case 'setup': case 'campaign': case 'wardrobe': return 'menu';
+    case 'place': return ctx.freshMatch ? (ctx.mode === 'campaign' ? 'campaign' : 'setup') : 'paused';
+    case 'paused': return 'resume';
+    case 'over': return 'menu';
+    case 'levelover': return 'campaign';
+    default: throw new Error(`no back rule for ${state}`);
+  }
+}
