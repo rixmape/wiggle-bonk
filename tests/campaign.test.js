@@ -118,7 +118,7 @@ test('the guided warm-up is three short reachable boards that teach launch, stee
   }
   assert.equal(wouldReach(levelWorld(GUIDED[0]), 'player', 0, 0), true, 'step 1 needs no steering');
   assert.ok(GUIDED[1].holes.length > 0 && /Hold the left or right half/.test(GUIDED[1].hint), 'step 2 teaches steering round a gobbler');
-  assert.match(GUIDED[2].hint, /tip of your line crosses the edge of the field, the shot is lost/);
+  assert.match(GUIDED[2].hint, /comet leaves the field, the shot is lost/);
   for (const l of GUIDED) assert.ok(l.goal.length === 2 && l.goal.every((g) => g.length > 10), `${l.name} has a goal for launching and for the shot`);
   assert.match(GUIDED[0].goal[1], /BONK/, 'step 1 teaches the BONK button by name');
 });

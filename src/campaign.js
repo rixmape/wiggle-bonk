@@ -16,11 +16,11 @@ export const LEVELS = Object.freeze([
   { name: 'Shield Up', hint: 'Grab the shield bubble and plough through one gobbler.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(180, 610)], enemy: [P(180, 160)], holes: [26, 77, 128, 180, 231, 282, 334].map((x) => ({ x, y: 380, r: 26 })),
     powers: [{ x: 180, y: 495, kind: 'shield' }], par: 1 },
-  { name: 'Slippery Start', hint: 'Ice! Your line keeps turning after you let go.', theme: 'ice', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
+  { name: 'Slippery Start', hint: 'Ice! Your comet keeps turning after you let go.', theme: 'ice', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(120, 600), P(240, 600)], enemy: [P(240, 170), P(120, 170)], holes: [{ x: 120, y: 380, r: 18 }, { x: 240, y: 380, r: 18 }], powers: [], par: 2 },
   { name: 'Fork It', hint: 'Grab the split, then one BONK knocks out both blips at once!', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(180, 610)], enemy: [P(56, 160), P(304, 160)], holes: [{ x: 180, y: 330, r: 16 }], powers: [{ x: 180, y: 490, kind: 'split' }], par: 1 },
-  { name: 'Breezy', hint: 'The wind pushes your line sideways. Aim upwind.', theme: 'windy', gobblerMove: 'off', tracerSpeed: 'normal', wind: 1,
+  { name: 'Breezy', hint: 'The wind pushes your comet sideways. Aim upwind.', theme: 'windy', gobblerMove: 'off', tracerSpeed: 'normal', wind: 1,
     player: [P(100, 600), P(260, 600)], enemy: [P(200, 150), P(320, 190)], holes: [{ x: 150, y: 360, r: 18 }, { x: 290, y: 420, r: 18 }], powers: [], par: 2 },
   { name: 'Wanderers', hint: 'These gobblers sway once you launch. Watch the rhythm.', theme: 'meadow', gobblerMove: 'slow', tracerSpeed: 'normal', wind: 0,
     player: [P(80, 600), P(180, 600), P(280, 600)], enemy: [P(80, 170), P(180, 140), P(280, 170)], holes: [{ x: 80, y: 330, r: 18 }, { x: 180, y: 400, r: 18 }, { x: 280, y: 330, r: 18 }], powers: [], par: 3 },
@@ -53,11 +53,11 @@ export const MAX_STARS = LEVELS.length * 3;
 
 /** The short guided warm-up every new player clears before a first real game. Only these boards show the steering hint. */
 export const GUIDED = Object.freeze([
-  { name: 'Bonk!', goal: ['Tap your round blip to launch a line.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Bonk!', goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [], powers: [], par: 1 },
   { name: 'Steer', goal: ['Launch, then curve past the gobbler.', 'Hold the left or right half of the screen to steer. BONK when the blip glows.'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [{ x: 180, y: 390, r: 20 }], powers: [], par: 1 },
-  { name: 'Mind the edge', goal: ['Launch and steer over to the far blip.', 'Keep the tip inside the field. Crossing the edge loses the shot. BONK when it glows.'], hint: 'Steer over to the far blip. If the tip of your line crosses the edge of the field, the shot is lost.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Mind the edge', goal: ['Launch and steer over to the far blip.', 'Keep the comet inside the field. BONK when the blip glows.'], hint: 'Steer over to the far blip. If your comet leaves the field, the shot is lost.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(150, 600)], enemy: [P(290, 215)], holes: [], powers: [], par: 1 },
 ].map((l, i) => Object.freeze({ ...l, id: i, shots: l.par + 4 })));
 

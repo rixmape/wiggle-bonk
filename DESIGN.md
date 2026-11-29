@@ -6,12 +6,12 @@ Chunky sticker shapes, thick ink outlines, hard drop shadows and googly-eyed cha
 
 | Control | Where | Why |
 |---|---|---|
-| Steer | Hold anywhere on the left or right half of the field. Turning ramps from 0 to full over 0.13 s, so taps nudge and holds turn. The held half glows with a soft sun gradient. In the guided warm-up only, both halves flash with a dashed seam and paper "◀ Hold" and "Hold ▶" stickers in the bog band for up to 4 s or until you steer. | A thumb rests on either side of a held phone, so each thumb owns one direction. Halves are huge targets and need no aiming. The warm-up teaches them once, and normal play stays clean. |
+| Steer | Hold anywhere on the left or right half of the field. Turning ramps from 0 to full over 0.13 s, so taps nudge and holds turn. Steering paints no overlay. In the guided warm-up only, both halves flash with a dashed seam and paper "Hold" stickers with arrow icons in the bog band for up to 4 s or until you steer. | A thumb rests on either side of a held phone, so each thumb owns one direction. Halves are huge targets and need no aiming. The warm-up teaches them once, and normal play stays clean. |
 | Bonk | The BONK! button, centred in the bottom bar | Bonking is a separate control, so steering can never trigger it. Either thumb reaches the centre, and multi-touch lets one thumb hold a side while the other bonks. |
-| Keyboard | ← → steer, Space bonks, Enter or Space continues a round or handoff scene | |
+| Keyboard | Left and right arrow keys steer, Space bonks, Enter or Space continues a round or handoff scene | |
 | Tilt | Optional setting, off by default | Tilt needs HTTPS, permission and calibration, and fails silently on many devices. Touch halves work everywhere. |
 
-A hold-versus-tap split on one surface was rejected. A short steering nudge would read as a tap and end the turn, and tap detection on release adds latency inside the 0.15 s grace window. The BONK button stays dim and reads "Hold a side to steer" until the line is armed. It turns sun yellow with "BONK!", pulses "BONK NOW!" while a blip glows (tap guide on), and briefly shows feedback such as "Too slow!" or "Shield up!" in lilac.
+A hold-versus-tap split on one surface was rejected. A short steering nudge would read as a tap and end the turn, and tap detection on release adds latency inside the 0.15 s grace window. The BONK button stays dim and reads "Hold a side to steer" ("Steer" with arrow-key icons on a keyboard) until the comet is armed. It turns sun yellow with "BONK!", pulses "BONK NOW!" while a blip glows (tap guide on), and briefly shows feedback such as "Too slow!" or "Shield up!" in lilac.
 
 ## Tokens
 
@@ -23,7 +23,7 @@ A hold-versus-tap split on one surface was rejected. A short steering nudge woul
 | `--grape-deep` | `#4b1fc9` | Menu gradient edge, kicker and group titles |
 | `--mint` | `#1fd6a8` | Player 1 team, Play with Friend button |
 | `--melon` | `#ff5d7d` | Player 2 and Bots team |
-| `--sun` | `#ffd23f` | Primary action, BONK, tracer tip, hit glow, "TAP!", won pips, stars, shield badge, tap-anywhere pill |
+| `--sun` | `#ffd23f` | Primary action, BONK, comet head, hit glow, "TAP!", won pips, stars, shield badge, tap-anywhere pill |
 | `--lilac` | `#dcd0ff` | Neutral fills, miss toast, Puzzles and Wardrobe buttons, locked tiles, reason notes, split badge |
 | `--sky` | `#8fd8ff` | Daily Board button and lock note, freeze badge |
 | `--night` | `#1a0d3d` | Backdrop outside the desktop portrait frame |
@@ -62,10 +62,10 @@ Every theme keeps the opponent's band warm (pink or peach) and yours cool (mint 
 
 | Layer | Holds | Redrawn |
 |---|---|---|
-| Back layer (offscreen) | Themed terrain with static cloud shadows, then every finished tracer segment. It overscans 14px on every side so the shake never shows a seam. | In full only on resize, theme, flip, palette or a new turn. Each frame strokes only the newest segments. |
-| `#game` (on screen, opaque) | A copy of the back layer, then ambient motion, power-ups, gobblers, blips, tip marks, particles and labels | Each frame copies back only the boxes sprites covered last frame and the boxes of new line segments, then draws the sprites. The whole view is copied on resize, a back repaint and during the shake. Never drawn behind menus. Drawn once under Pause and result cards, or under reduced motion with nothing moving. |
+| Back layer (offscreen) | Themed terrain with static cloud shadows. It overscans 14px on every side so the shake never shows a seam. | Only on resize, theme, flip or palette change. |
+| `#game` (on screen, opaque) | A copy of the back layer, then ambient motion, power-ups, gobblers, blips, the comet, particles and labels | Each frame copies back only the boxes sprites covered last frame, then draws the sprites. The whole view is copied on resize, a back repaint and during the shake. Never drawn behind menus. Drawn once under Pause and result cards, or under reduced motion with nothing moving. |
 
-The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 44% of the pixels, slightly softer edges, and the frame-time gain in `docs/perf/RESULTS.md`. Blip bodies and gobblers are cached as bitmaps per size, look, mood and facing, and blitted at whole device pixels. Eyes, pupils, glows and rings stay live. Radial gradients are built once per context at unit size. The frame loop stops while nothing moves and restarts on input or a state change. Idle animation follows the real clock, and game time steps at most 0.1 s per frame.
+The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 44% of the pixels, slightly softer edges, and the frame-time gain in `docs/perf/RESULTS.md`. Blip bodies, knocked-out blips and gobblers are cached as bitmaps per size, look, mood and facing, and blitted at whole device pixels. Eyes, pupils, glows and rings stay live. Radial gradients are built once per context at unit size. The frame loop stops while nothing moves and restarts on input or a state change. Idle animation follows the real clock, and game time steps at most 0.1 s per frame.
 
 ## Cast
 
@@ -73,14 +73,14 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 |---|---|
 | Player 1 blip | Round mint body (sky blue in the colour-blind look), leaf sprout, three white belly freckles |
 | Player 2 and Bots blip | Rounded-square melon body (orange in the colour-blind look), antenna with a sun bulb, two ink cheek stripes |
-| Every blip | Two googly eyes that follow the tracer tip, a smile, gentle bob |
+| Every blip | Two googly eyes that follow the comet, a smile, gentle bob |
 | Outfits | Face and chest accessories only (bow tie, shades, moustache, star specs, monocle), drawn over the face of your team. They never touch the body outline or topper, so shape coding stays intact. |
-| Blip under a tip | Sun glow, 10% swell and a shocked "O" mouth, drawn above the tracer tip. With the tap guide on it adds a spinning dashed ring and a "TAP!" sticker beside the line, clear of the 70-unit look-ahead cone, other live blips, gobblers and the field edges (`tapLabelSpot`). |
+| Blip under the comet | Sun glow, 10% swell and a shocked "O" mouth, drawn above the comet. With the tap guide on it adds a spinning dashed ring and a "TAP!" sticker beside the comet, clear of the 70-unit look-ahead cone, other live blips, gobblers and the field edges (`tapLabelSpot`). |
 | Idle hint | After 4 s without input while choosing, a paper and ink ring grows from 6 to 28 units beyond one of your blips and fades every 1.6 s. No text. Off under reduced motion. |
-| Destroyed blip | Squashed team-shaped body, dust tinted 45% with the team colour, ink outline, X eyes and a leftover leaf or antenna |
-| Gobbler | Round ink pit with a grape rim drawn at the collision radius minus the line half-width, so the line's edge touching the rim is exactly when it gets eaten. Paper teeth and blinking sun eyes, sunk into the bog with a soft shadow ring. Frozen gobblers keep pit and teeth, still their eyes, and gain a dashed white frost ring with crack marks. |
+| Knocked-out blip | The live blip's body, outline, highlight and leaf or antenna, tipped over and squashed, greyed (55% dust), with spiral dizzy eyes, a wobbly mouth, a paper plaster and three circling stars. Works in both palettes. Cached as one sprite per team, size and palette. |
+| Gobbler | Round ink pit with a grape rim drawn at the collision radius minus the comet radius, so the comet's edge touching the rim is exactly when it gets eaten. Paper teeth and blinking sun eyes, sunk into the bog with a soft shadow ring. Frozen gobblers keep pit and teeth, still their eyes, and gain a dashed white frost ring with crack marks. |
 | Power-up | 20-unit hexagon badge on a paper halo with a 3.5px ink outline and heavy icons (sun shield, lilac fork, sky snowflake). The fork is scaled to 74% with a 6px stroke so it clears the hexagon edge at full sway (`FORK`, checked by a unit test). Icon shape alone tells the kinds apart. Bobs and sways gently. |
-| Tracer line | Ink outline, team colour core and static white dots, sun star at the tip, dotted look-ahead. Blips, gobblers and power-ups sit on top of it. A shield adds a paper bubble with a sun ring around the tip. A split draws two live branches. A gobbled branch stays as a faded stub. |
+| Comet | A 5-unit sun head with an ink outline (the collision radius), a short tail of fading team-colour and sun dots with three sparkles over the last 40 units of the path, and a dotted look-ahead. No line stays behind it. A shield adds a paper bubble with a sun ring. A split flies two comets. A gobbled comet vanishes. |
 
 ## Screens
 
@@ -94,22 +94,22 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Toggle | 62×36 track with a 3px border, 24px knob centred vertically and 3px from the track edge in both states |
 | Segmented | One pill container with a single 3px outline and `overflow: hidden`. Segments join edge to edge with one 3px left divider each. The four-segment preset row uses 16px labels. |
 | HUD | Two score pills (shape dot, name, count, one pip per round needed) and the Pause button. Puzzles and the warm-up swap the team dots for an ink target beside "Blips left" and a sun dot beside "Shots left". Hidden under cards, scenes and Pause. |
-| Goal card | Warm-up only. A paper card under the HUD with a grape "STEP 1 OF 3" line and the goal for the moment (launch, then steer and BONK). It sits above the enemy band, which the warm-up boards keep clear. |
+| Goal card | Warm-up only. A paper card 66px below the safe top, clear of the HUD with a grape "STEP 1 OF 3" line and the goal for the moment (launch, then steer and BONK). It sits above the enemy band, which the warm-up boards keep clear. |
 | Prompt | Bottom bar. While choosing a launcher it shows one ink pill. While aiming it shows the centred BONK button, with a small tilt meter above when tilt is on. Planting moves the hint to the top margin and keeps Shuffle, Clear and Ready at the bottom. |
 | Cards | Pause, match result and puzzle result. 86% night scrim, 16px side padding, every button 60px tall. The match card pairs a house-icon Menu with Rematch! in one row and adds "Share my grid" on the Daily Board. Pause pairs a house icon with Start over under Keep playing. Tallies put a team icon and the name beside each digit. |
-| Round scene | Between rounds. No card and no bottom buttons. "Round 1 of 5" sits at the top, then the winner's blip badge, a 48px sun title, the tally, one line on how the round went and a sun "Tap anywhere for round 2" pill that breathes gently. A tap anywhere (or Enter) continues, ignoring taps in the first 0.35 s. A corner Pause icon stays available. |
-| Handoff scene | Melon or mint full screen with the next player's blip, "Pass to Player 2", one line of context and a paper "Player 2, tap anywhere to start" pill. Same tap rules and corner Pause icon as the round scene. |
+| Round scene | Between rounds. No card and no bottom buttons. "Round 1 of 5" sits at the top, then the winner's blip badge, a 48px sun title, the tally, "First to 3 wins" and a sun "Tap for round 2" pill that breathes gently. A tap anywhere (or Enter) continues, ignoring taps in the first 0.35 s. A corner Pause icon stays available. |
+| Handoff scene | Melon or mint full screen with the next player's blip, "Pass to Player 2", one short line of context and a paper "Tap to start" pill. Same tap rules and corner Pause icon as the round scene. |
 | Puzzles | 3-column grid of 88px tiles with number and stars, or "Locked" on lilac |
-| Wardrobe | One-line subtitle ("9 ★, 1 win") and a 2-column grid of 186px cards with a 96px preview, name, status and, when locked, an ink progress pill such as "1 / 3 ★" |
+| Wardrobe | One-line subtitle ("9 stars, 1 win") and a 2-column grid of 186px cards with a 96px preview, name, status and, when locked, an ink progress pill such as "1 / 3 wins" |
 | Daily tag | Sky pill with the date at the start of the hint and prompt pills, short enough to stay on one line at 360px |
-| Tutorial | Header with the Back icon and step count. Previous is hidden on the first card. Six cards (plant, pick a launcher, hold a side to steer, BONK when it glows, power-ups, dodge gobblers and edges). The last card's art shows soft edge lines and its text states the edge rule. Art keeps a 3:2 shape at up to 48% of the card. |
+| Tutorial | Header with the Back icon and step count. Previous is hidden on the first card. Six cards (plant, pick a launcher, hold a side to steer, BONK when it glows, power-ups, dodge gobblers and edges). The last card's art shows soft edge rails and its text states the edge rule. Art draws the comet, and the power-up badges come from the in-game renderer (`drawPowerPreview`). Art keeps a 3:2 shape at up to 48% of the card. |
 
 ## Voice and tone
 
 | Rule | Example |
 |---|---|
 | Talk like a cheerful game-show host, short and direct | "Your turn! Tap a blip to launch" |
-| Use the cast names (blips, gobblers, bots) | "A gobbler ate the line" |
+| Use the cast names (blips, gobblers, bots) | "A gobbler ate the comet" |
 | Celebrate with sound words | "BONK!", "Whiff!", "Gobbled!", "OUCH!" |
 | Name the missed chance | "Too slow! Bonk while the blip glows" |
 | Explain unavailable options kindly, saying what unlocks them | "Freeze needs moving gobblers." |
@@ -126,8 +126,8 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Screen enter | 350 ms scale 0.96 to 1 with fade |
 | Button press | Drops into its shadow in 120 ms |
 | Idle life | Blips bob at about 0.5 Hz, gobblers blink, power-ups sway, logo letters wobble |
-| Feedback | A hit gives confetti, a light 0.4 s canvas shake (at most 5px by 4px), a `[40, 30, 90]` ms buzz and a toast. A miss gives a grey puff and a toast. A power-up gives a rising chime, a short buzz and a button flash. A line nearing a gobbler gives a soft low tone and an 8 ms buzz, once per gobbler per shot. |
-| Readability | Only the target glow moves under the tracer tip at full strength. Ambient motion stays at or below 22% ink. |
-| Toasts | Short opaque stickers in the top margin over the HUD, never over the field. Notes are unrotated paper cards at most 300px wide just below the HUD, and the audit fails if one covers the scores or Pause. A JS timer hides them after 0.9 s (notes 2.2 s). |
+| Feedback | A hit gives confetti, a light 0.4 s canvas shake (at most 5px by 4px), a `[40, 30, 90]` ms buzz and a toast. A miss gives a grey puff and a toast. A power-up gives a rising chime, a short buzz and a button flash. A comet nearing a gobbler gives a soft low tone and an 8 ms buzz, once per gobbler per shot. |
+| Readability | Only the target glow moves under the comet at full strength. Ambient motion stays at or below 22% ink. |
+| Toasts | Short opaque stickers centred on the screen. Notes are unrotated paper cards at most 300px wide, also centred, and hide when a shot launches. The layout audit fails if a toast leaves the centre or covers the HUD or the goal card. A JS timer hides them after 0.9 s (notes 2.2 s). |
 | Win confetti | Falls five times per piece, then stops |
 | Reduced motion | The Reduce motion setting (default from `prefers-reduced-motion`) sets `data-motion="reduce"` on the body. That turns off CSS animation, the shake, ambient terrain motion, idle bobbing and the idle hint. Toasts fade in 0.3 s with no transform, and win confetti shows as a still scatter. A hidden page pauses every CSS animation. |

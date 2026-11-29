@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#6c3cf0">
-<meta name="description" content="Steer a wiggly line past toothy gobblers and bonk googly blips. Play the bots, a friend, the Daily Board or puzzles.">
+<meta name="description" content="Steer a tiny comet past toothy gobblers and bonk googly blips. Play the bots, a friend, the Daily Board or puzzles.">
 <title>Wiggle Bonk</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -39,9 +39,16 @@
       <path d="M-9-12 L-6-7 L-3-14Z M-2-15 L1-9 L4-15Z M5-14 L7-8 L10-12Z" fill="#fff6e3"/>
       <circle cx="-5" cy="3" r="2" fill="#ffd23f"/><circle cx="5" cy="3" r="2" fill="#ffd23f"/>
     </symbol>
-    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4 L7 12 L15 20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="4.6" height="15" rx="1.6" fill="currentColor"/><rect x="13.9" y="4.5" width="4.6" height="15" rx="1.6" fill="currentColor"/></symbol>
-    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5 L12 4 L20.5 11.5 M6.5 9.5 V20 H10 V14.5 H14 V20 H17.5 V9.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15.5 4 L7.5 12 L15.5 20" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5 V19 M16 5 V19" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M2.5 11.5 L12 3.5 L21.5 11.5 M5.5 9.5 V20.5 H18.5 V9.5 M10 20.5 V15 H14 V20.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M20 12 H5 M11 5.5 L4.5 12 L11 18.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M4 12 H19 M13 5.5 L19.5 12 L13 18.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <g id="comet-art">
+      <circle cx="-44" cy="0" r="2" style="fill: var(--team-you)" opacity=".35"/><circle cx="-36" cy="0" r="2.6" fill="#ffd23f" opacity=".5"/><circle cx="-28" cy="0" r="3.2" style="fill: var(--team-you)" opacity=".6"/><circle cx="-20" cy="0" r="3.8" style="fill: var(--team-you)" opacity=".75"/><circle cx="-12" cy="0" r="4.6" fill="#ffd23f" opacity=".85"/>
+      <path d="M-24-7 l1.2 2.8 2.8 1.2 -2.8 1.2 -1.2 2.8 -1.2-2.8 -2.8-1.2 2.8-1.2Z M-34 6 l1 2 2 1 -2 1 -1 2 -1-2 -2-1 2-1Z" fill="#ffd23f"/>
+      <circle r="7.5" fill="#ffd23f" stroke="#22114d" stroke-width="2.5"/><circle cx="-2.2" cy="-2.2" r="2.2" fill="#fff"/>
+    </g>
     <symbol id="finger" viewBox="0 0 40 50">
       <path d="M14 6 a5 5 0 0 1 10 0 v16 l8 2 a6 6 0 0 1 4 7 l-3 13 a8 8 0 0 1-8 6 h-9 a8 8 0 0 1-7-4 l-7-12 a4 4 0 0 1 6-5 l6 6Z" fill="#fff6e3" stroke="#22114d" stroke-width="3" stroke-linejoin="round"/>
     </symbol>
@@ -50,9 +57,7 @@
 
 <div class="app" id="app">
 <canvas id="game" aria-label="Wiggle Bonk playfield"></canvas>
-<div class="steer-glow steer-left" id="glow-left" hidden></div>
-<div class="steer-glow steer-right" id="glow-right" hidden></div>
-<div class="steer-hint" id="steer-hint" aria-hidden="true" hidden><span class="hint-half"></span><span class="hint-half"></span><b class="hint-label" id="hint-left">◀ Hold</b><b class="hint-label" id="hint-right">Hold ▶</b></div>
+<div class="steer-hint" id="steer-hint" aria-hidden="true" hidden><span class="hint-half"></span><span class="hint-half"></span><b class="hint-label" id="hint-left"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg>Hold</b><b class="hint-label" id="hint-right">Hold<svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></b></div>
 
 <header class="hud" id="hud" hidden>
   <div class="score score-them"><span class="dot dot-melon"></span><span class="score-name"><span id="score-them-name">Bots</span><span class="pips" id="pips-them"></span></span><b id="score-them">4</b></div>
@@ -82,12 +87,12 @@
   <div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="menu-stack">
     <div class="mascots" aria-hidden="true">
-      <svg class="mascot m1"><use href="#blip-mint"/></svg>
+      <canvas class="mascot m1" data-side="player" width="66" height="66" aria-hidden="true"></canvas>
       <svg class="mascot m2"><use href="#gobbler"/></svg>
-      <svg class="mascot m3"><use href="#blip-melon"/></svg>
+      <canvas class="mascot m3" data-side="enemy" width="66" height="66" aria-hidden="true"></canvas>
     </div>
     <h1 class="logo" aria-label="Wiggle Bonk"><span class="logo-line"><span>W</span><span>I</span><span>G</span><span>G</span><span>L</span><span>E</span></span><span class="logo-line"><span>B</span><span>O</span><span>N</span><span>K</span></span></h1>
-    <p class="tagline">Wiggle a line. Bonk the blips!</p>
+    <p class="tagline">Wiggle a comet. Bonk the blips!</p>
     <button class="btn btn-go btn-big" id="play-ai">Play the Bots <small id="diff-chip">Medium</small></button>
     <button class="btn btn-alt btn-big" id="play-pvp">Play with Friend</button>
     <button class="btn btn-sky btn-big" id="play-daily">Daily Board <small id="daily-chip">Today</small></button>
@@ -99,7 +104,6 @@
       <button class="btn btn-ghost" id="open-tutorial">How to play</button>
       <button class="btn btn-ghost" id="open-settings">Settings</button>
     </div>
-    <p class="hint">On a keyboard, ← → steer and Space bonks.</p>
   </div>
 </section>
 
@@ -123,63 +127,55 @@
         <use href="#blip-mint" x="30" y="105" width="56" height="70"/>
         <g class="bouncer"><circle cx="150" cy="140" r="34" fill="none" stroke="#6c3cf0" stroke-width="4" stroke-dasharray="8 7"/><use href="#blip-mint" x="122" y="105" width="56" height="70"/></g>
         <use href="#blip-mint" x="214" y="105" width="56" height="70"/>
-        <path class="launch-line" d="M150 112 L150 18" stroke="#22114d" stroke-width="10" stroke-linecap="round"/>
-        <path class="launch-line" d="M150 112 L150 18" stroke="#1fd6a8" stroke-width="5" stroke-linecap="round"/>
+        <g><use href="#comet-art"/><animateMotion dur="2s" repeatCount="indefinite" rotate="auto" path="M150 112 L150 18"/></g>
         <use class="tap-finger" href="#finger" x="148" y="140" width="40" height="50"/>
       </svg>
       <h2>Pick a launcher</h2>
-      <p>On your turn, tap one of your round blips. A tracer line shoots out of it toward the other side.</p>
+      <p>On your turn, tap one of your round blips. A tiny comet shoots out of it.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-steer" viewBox="0 0 300 200" aria-hidden="true">
         <defs><clipPath id="steer-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath></defs>
         <g clip-path="url(#steer-clip)"><rect x="10" y="10" width="140" height="180" fill="#dcd0ff"/><rect class="held-half" x="150" y="10" width="140" height="180" fill="#ffd23f"/></g>
         <path d="M150 18 V182" stroke="#22114d" stroke-width="3" stroke-dasharray="8 7"/>
-        <text x="80" y="52" text-anchor="middle" class="art-label art-arrow">◀</text>
-        <text x="220" y="52" text-anchor="middle" class="art-label art-arrow">▶</text>
-        <path class="wiggle" d="M120 190 C120 150 130 120 170 90 S220 60 230 40" fill="none" stroke="#22114d" stroke-width="9" stroke-linecap="round"/>
-        <path class="wiggle" d="M120 190 C120 150 130 120 170 90 S220 60 230 40" fill="none" stroke="#1fd6a8" stroke-width="4" stroke-linecap="round"/>
+        <use href="#i-left" x="62" y="22" width="36" height="36" color="#22114d"/>
+        <use href="#i-right" x="202" y="22" width="36" height="36" color="#22114d"/>
+        <g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M120 200 C120 150 130 120 170 90 S220 60 230 40"/></g>
         <use class="hold-finger" href="#finger" x="214" y="120" width="44" height="55"/>
       </svg>
       <h2>Hold a side to steer</h2>
-      <p>Hold the left or right half of the screen and your line bends that way. Let go to fly straight. Prefer tilting? Switch on <b>Tilt to steer</b> in Settings.</p>
+      <p>Hold the left or right half of the screen to curve that way. Let go to fly straight. Prefer tilting? Turn on <b>Tilt to steer</b> in Settings.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-tap" viewBox="0 0 300 200" aria-hidden="true">
         <rect x="10" y="10" width="280" height="110" rx="24" fill="#ffdde4"/>
         <circle class="halo" cx="150" cy="62" r="50" fill="#ffd23f"/>
         <use href="#blip-melon" x="118" y="22" width="64" height="80"/>
-        <path d="M150 196 L150 92" stroke="#22114d" stroke-width="10" stroke-linecap="round"/>
-        <path d="M150 196 L150 92" stroke="#1fd6a8" stroke-width="5" stroke-linecap="round"/>
+        <use href="#comet-art" transform="translate(150 104) rotate(-90)"/>
         <g class="tapbadge"><rect x="172" y="128" width="118" height="58" rx="29" fill="#ffd23f" stroke="#22114d" stroke-width="4"/><text x="231" y="167" text-anchor="middle" class="art-label">BONK!</text></g>
       </svg>
       <h2>BONK when it glows</h2>
-      <p>When the tip touches an enemy blip (the square ones), it glows. Hit the big <b>BONK!</b> button right then. Bonk at any other moment and your turn is over.</p>
+      <p>When your comet touches a square blip, the blip glows. Hit <b>BONK!</b> right then. A bonk at any other moment ends your turn.</p>
     </article>
     <article class="card tut-card">
-      <svg class="art art-powers" viewBox="0 0 300 200" aria-hidden="true">
-        <rect x="10" y="10" width="280" height="180" rx="24" fill="#fff6e3" stroke="#22114d" stroke-width="3"/>
-        <g class="pop p1"><polygon points="70,58 98,74 98,106 70,122 42,106 42,74" fill="#ffd23f" stroke="#22114d" stroke-width="4" stroke-linejoin="round"/><path d="M70 68 L88 75 Q88 100 70 114 Q52 100 52 75Z" fill="#fff6e3" stroke="#22114d" stroke-width="3.5" stroke-linejoin="round"/></g>
-        <g class="pop p2"><polygon points="150,58 178,74 178,106 150,122 122,106 122,74" fill="#dcd0ff" stroke="#22114d" stroke-width="4" stroke-linejoin="round"/><path d="M150 112 V92 L134 72 M150 92 L166 72" fill="none" stroke="#22114d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>
-        <g class="pop p3"><polygon points="230,58 258,74 258,106 230,122 202,106 202,74" fill="#8fd8ff" stroke="#22114d" stroke-width="4" stroke-linejoin="round"/><path d="M230 70 V110 M213 80 L247 100 M213 100 L247 80" stroke="#22114d" stroke-width="4" stroke-linecap="round"/></g>
-        <text x="70" y="160" text-anchor="middle" class="art-small">Shield</text>
-        <text x="150" y="160" text-anchor="middle" class="art-small">Split</text>
-        <text x="230" y="160" text-anchor="middle" class="art-small">Freeze</text>
-      </svg>
+      <div class="art art-powers" aria-hidden="true">
+        <span class="power-demo pop p1"><canvas data-power="shield" width="72" height="72"></canvas><b>Shield</b></span>
+        <span class="power-demo pop p2"><canvas data-power="split" width="72" height="72"></canvas><b>Split</b></span>
+        <span class="power-demo pop p3"><canvas data-power="freeze" width="72" height="72"></canvas><b>Freeze</b></span>
+      </div>
       <h2>Grab power-ups</h2>
-      <p>Fly through a bubble to grab it. A <b>Shield</b> survives one gobbler. A <b>Split</b> forks your line in two. A <b>Freeze</b> stops wandering gobblers. Each one lasts for the rest of that shot.</p>
+      <p>Fly through a bubble to grab it. <b>Shield</b> beats one gobbler. <b>Split</b> forks your comet. <b>Freeze</b> stops wandering gobblers. Each lasts one shot.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-avoid" viewBox="0 0 300 200" aria-hidden="true">
         <defs><clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath></defs>
         <rect x="10" y="10" width="280" height="180" rx="24" fill="#dcd0ff"/>
         <use class="chomp" href="#gobbler" x="110" y="40" width="80" height="80"/>
-        <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#22114d" stroke-width="9" stroke-linecap="round"/>
-        <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#1fd6a8" stroke-width="4" stroke-linecap="round"/>
+        <g><use href="#comet-art"/><animateMotion dur="2s" repeatCount="indefinite" rotate="auto" path="M150 200 L150 100"/></g>
         <g clip-path="url(#avoid-clip)" opacity=".4"><rect x="10" y="10" width="6" height="180" fill="#22114d"/><rect x="284" y="10" width="6" height="180" fill="#22114d"/></g>
       </svg>
       <h2>Dodge gobblers and edges</h2>
-      <p>Toothy gobblers pop up in the bog once everyone has planted, and they eat lines. If the tip of your line crosses the edge of the field, the shot is lost. Bonk every enemy blip to win a round!</p>
+      <p>Gobblers in the bog eat comets. A comet that leaves the field is lost. Bonk every square blip to win the round!</p>
     </article>
   </div>
   <div class="dots" id="dots"></div>
@@ -257,7 +253,7 @@
           <label><input type="radio" name="rounds" value="5"><span>5</span></label>
           <label><input type="radio" name="rounds" value="7"><span>7</span></label>
         </div></fieldset>
-        <fieldset class="field segmented" data-opt="tracerSpeed"><legend>Line speed</legend><div class="seg">
+        <fieldset class="field segmented" data-opt="tracerSpeed"><legend>Comet speed</legend><div class="seg">
           <label><input type="radio" name="tracerSpeed" value="slow"><span>Chill</span></label>
           <label><input type="radio" name="tracerSpeed" value="normal"><span>Normal</span></label>
           <label><input type="radio" name="tracerSpeed" value="fast"><span>Zoom</span></label>
@@ -281,11 +277,11 @@
       <div class="group"><h3 class="group-title">Power-ups</h3>
         <div class="toggles" data-opt="powerUps"><label class="toggle toggle-wide"><input type="checkbox" name="powerUps"><span class="switch"></span><span class="toggle-text">Power-ups</span></label></div>
         <div class="chips">
-          <label class="chip" data-opt="shield"><input type="checkbox" name="shield"><canvas class="chip-icon" data-power="shield" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Shield</b> survives one gobbler</span></label>
+          <label class="chip" data-opt="shield"><input type="checkbox" name="shield"><canvas class="chip-icon" data-power="shield" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Shield</b> Beats one gobbler</span></label>
           <p class="why" data-why="shield" hidden></p>
-          <label class="chip" data-opt="split"><input type="checkbox" name="split"><canvas class="chip-icon" data-power="split" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Split</b> forks your line in two</span></label>
+          <label class="chip" data-opt="split"><input type="checkbox" name="split"><canvas class="chip-icon" data-power="split" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Split</b> Forks your comet</span></label>
           <p class="why" data-why="split" hidden></p>
-          <label class="chip" data-opt="freeze"><input type="checkbox" name="freeze"><canvas class="chip-icon" data-power="freeze" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Freeze</b> stops moving gobblers</span></label>
+          <label class="chip" data-opt="freeze"><input type="checkbox" name="freeze"><canvas class="chip-icon" data-power="freeze" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Freeze</b> Stops gobblers</span></label>
           <p class="why" data-why="freeze" hidden></p>
         </div>
       </div>
@@ -312,10 +308,10 @@
 
 <section class="screen screen-handoff screen-tap" id="handoff" hidden>
   <button class="btn btn-ghost btn-icon back-btn corner-back" data-back aria-label="Back to pause" title="Back to pause"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
-  <svg class="handoff-blip" id="handoff-blip" aria-hidden="true"><use href="#blip-melon"/></svg>
+  <canvas class="handoff-blip" id="handoff-blip" data-side="enemy" width="140" height="140" aria-hidden="true"></canvas>
   <h2 class="handoff-title" id="handoff-title">Pass to Player 2</h2>
-  <p class="handoff-text" id="handoff-text">No peeking, Player 1!</p>
-  <p class="tap-on" id="handoff-go">Player 2, tap anywhere to start</p>
+  <p class="handoff-text" id="handoff-text">No peeking!</p>
+  <p class="tap-on" id="handoff-go">Tap to start</p>
 </section>
 
 <section class="screen screen-pause" id="pause" hidden>
@@ -332,27 +328,27 @@
 <section class="screen screen-round screen-tap" id="round" hidden>
   <button class="btn btn-ghost btn-icon back-btn corner-back" data-back aria-label="Pause" title="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
   <p class="kicker scene-kicker" id="round-kicker">Round 1 of 5</p>
-  <svg class="over-blip" id="round-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
+  <canvas class="over-blip" id="round-blip" data-side="player" width="64" height="64" aria-hidden="true"></canvas>
   <h2 class="scene-title" id="round-title">Round to you!</h2>
   <div class="tally scene-tally" aria-label="Match score">
-    <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="round-you-name">You</span></span><b id="round-you">1</b></span>
+    <span class="tally-side"><span class="tally-who"><canvas class="tally-blip" data-side="player" width="40" height="40" aria-hidden="true"></canvas><span class="tally-name" id="round-you-name">You</span></span><b id="round-you">1</b></span>
     <span class="tally-colon" aria-hidden="true">:</span>
-    <span class="tally-side"><b id="round-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="round-them-name">Bots</span></span></span>
+    <span class="tally-side"><b id="round-them">0</b><span class="tally-who"><canvas class="tally-blip" data-side="enemy" width="40" height="40" aria-hidden="true"></canvas><span class="tally-name" id="round-them-name">Bots</span></span></span>
   </div>
-  <p class="scene-text" id="round-text">First to 3 wins the match.</p>
-  <p class="tap-on" id="round-go">Tap anywhere for round 2</p>
+  <p class="scene-text" id="round-text">First to 3 wins</p>
+  <p class="tap-on" id="round-go">Tap for round 2</p>
 </section>
 
 <section class="screen screen-over" id="over" hidden>
   <div class="rain" id="rain" aria-hidden="true"></div>
   <div class="card sheet">
-    <svg class="over-blip" id="over-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
+    <canvas class="over-blip" id="over-blip" data-side="player" width="64" height="64" aria-hidden="true"></canvas>
     <p class="kicker" id="over-kicker">Best of five</p>
     <h2 id="over-title">You win!</h2>
     <div class="tally" aria-label="Final score">
-      <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="over-you-name">You</span></span><b id="over-you">3</b></span>
+      <span class="tally-side"><span class="tally-who"><canvas class="tally-blip" data-side="player" width="40" height="40" aria-hidden="true"></canvas><span class="tally-name" id="over-you-name">You</span></span><b id="over-you">3</b></span>
       <span class="tally-colon" aria-hidden="true">:</span>
-      <span class="tally-side"><b id="over-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="over-them-name">Bots</span></span></span>
+      <span class="tally-side"><b id="over-them">0</b><span class="tally-who"><canvas class="tally-blip" data-side="enemy" width="40" height="40" aria-hidden="true"></canvas><span class="tally-name" id="over-them-name">Bots</span></span></span>
     </div>
     <p id="over-text">What a bonkfest!</p>
     <p class="share-text" id="share-text" hidden></p>

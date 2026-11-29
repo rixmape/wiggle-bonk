@@ -131,8 +131,9 @@ const AUDIT = `(() => {
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && !el.closest('[hidden]') && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
   };
-  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], svg.mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
-    + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini)';
+  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], .mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
+    + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini), #goal:not([hidden]), .steer-hint:not([hidden]) .hint-label'
+    + (document.querySelector('.screen:not([hidden])') ? '' : ', #toast.show');
   const scrollBox = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; } return null; };
   const els = [...document.querySelectorAll(sel)].filter(shown).filter((el) => {
     const card = el.closest('.tut-card');
@@ -146,7 +147,8 @@ const AUDIT = `(() => {
     if (!box || box.scrollHeight <= box.clientHeight + 1) return r;
     const b = box.getBoundingClientRect();
     const sticky = box.querySelector('.settings-actions');
-    const bottom = sticky && !sticky.contains(el) ? sticky.getBoundingClientRect().top : b.bottom;
+    const stickyBox = sticky && !sticky.contains(el) ? sticky.getBoundingClientRect() : null;
+    const bottom = stickyBox && stickyBox.height > 0 ? stickyBox.top : b.bottom;
     return r.top >= b.top - 1 && r.bottom <= bottom + 1 ? r : null;
   };
   const rects = els.map((el) => ({ el, r: visibleRect(el) })).filter((x) => x.r);
@@ -161,8 +163,57 @@ const AUDIT = `(() => {
     if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
     if (hit(a.r, b.r)) issues.push('overlap: ' + name(a.el) + ' x ' + name(b.el));
   }
-  const note = document.querySelector('#toast.show.note');
-  if (note && shown(note)) for (const el of document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn)')) if (shown(el) && hit(note.getBoundingClientRect(), el.getBoundingClientRect())) issues.push('note toast covers the HUD: ' + name(el));
+  const popup = document.querySelector('#toast.show');
+  if (popup && shown(popup)) {
+    const p = popup.getBoundingClientRect();
+    for (const el of document.querySelectorAll('.hud:not([hidden]) :is(.score, .icon-btn), #goal:not([hidden])')) if (shown(el) && hit(p, el.getBoundingClientRect())) issues.push('pop-up covers the HUD or guide: ' + name(el));
+    if (Math.abs((p.top + p.bottom) / 2 - (app.top + app.bottom) / 2) > 24) issues.push('pop-up is off centre: ' + name(popup));
+  }
+  const orphanSel = ':is(.screen:not([hidden]), .hud:not([hidden]), .prompt:not([hidden]), .placehint:not([hidden]), #goal:not([hidden])) :is(p, h1, h2, h3, li, legend, summary, button, .goal span, .chip-text, .toggle-text), #toast.show, #goal:not([hidden]) > span';
+  for (const el of document.querySelectorAll(orphanSel)) {
+    if (!shown(el) || !visibleRect(el)) continue;
+    const words = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.parentElement || !shown(t.parentElement)) continue;
+      for (const m of t.data.matchAll(/\\S+/g)) {
+        const range = document.createRange();
+        range.setStart(t, m.index);
+        range.setEnd(t, m.index + m[0].length);
+        const rs = range.getClientRects();
+        if (rs.length) { const q = rs[rs.length - 1]; words.push({ mid: (q.top + q.bottom) / 2, h: q.height }); }
+      }
+    }
+    if (words.length < 3) continue;
+    const sameLine = (a, b) => Math.abs(a.mid - b.mid) < Math.min(a.h, b.h) / 2;
+    const lines = words.reduce((n, w, i) => n + (i && !sameLine(w, words[i - 1]) ? 1 : 0), 1);
+    const blocky = [...el.querySelectorAll('*')].some((k) => k.tagName === 'BR' || ['block', 'flex', 'grid'].includes(getComputedStyle(k).display));
+    if (blocky) continue;
+    if (lines > 1 && !sameLine(words[words.length - 2], words[words.length - 1])) issues.push('orphan word: ' + name(el));
+    if (lines > 1 && el.parentElement && !el.matches('#toast')) {
+      const cs = getComputedStyle(el), ps = getComputedStyle(el.parentElement);
+      const extra = ['marginLeft', 'marginRight', 'paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((a, k) => a + parseFloat(cs[k]), 0);
+      const row = ps.display.includes('flex') && !ps.flexDirection.startsWith('column');
+      const siblings = row ? [...el.parentElement.children].filter((k) => k !== el && getComputedStyle(k).position !== 'absolute') : [];
+      const taken = siblings.reduce((a, k) => a + k.getBoundingClientRect().width, 0) + (row ? (parseFloat(ps.columnGap) || 0) * siblings.length : 0);
+      const pseudo = row ? ['::before', '::after'].reduce((a, p) => { const q = getComputedStyle(el.parentElement, p); return a + (q.content !== 'none' && q.display !== 'none' ? parseFloat(q.width) + (parseFloat(ps.columnGap) || 0) : 0); }, 0) : 0;
+      const room = Math.min(el.parentElement.clientWidth - parseFloat(ps.paddingLeft) - parseFloat(ps.paddingRight) - extra - taken - pseudo, cs.maxWidth.endsWith('px') ? parseFloat(cs.maxWidth) - extra : Infinity);
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const saved = el.style.whiteSpace;
+      el.style.whiteSpace = 'nowrap';
+      const natural = range.getBoundingClientRect().width;
+      el.style.whiteSpace = saved;
+      if (natural <= room - 2) issues.push('wraps though it fits on one line: ' + name(el));
+    }
+  }
+  for (const icon of document.querySelectorAll(':is(.btn-icon, .icon-btn) > svg')) {
+    const btn = icon.parentElement;
+    if (!shown(btn)) continue;
+    const ir = icon.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    const ratio = ir.width / br.width;
+    if (ir.width < 23.5 || Math.abs(ir.width - ir.height) > 0.5 || ratio < 0.4 || ratio > 0.6) issues.push('icon out of proportion (' + ir.width.toFixed(1) + ' in ' + br.width.toFixed(1) + '): ' + name(btn));
+  }
   for (const head of document.querySelectorAll('.screen:not([hidden]) .screen-head')) {
     const back = head.querySelector('.back-btn');
     const title = head.querySelector('h2');

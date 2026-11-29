@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   W, ZONES, TRACER, SPEEDS, MOVES, MOVE_AMP, POWER, WIND, POWER_KINDS, startTurn, stepTrace, tap, tapTarget, settleTurn, holeAt, holesAt, windFor,
-  stockPowers, createWorld, placeGobblers, randomBases, withBases, rng, playAiTurn, opponent, loser, aliveIndices, THEMES, tapTargets, rampSteer, STEER_RAMP, straightCrossing, HOLE_REACH, GOBBLER_RIM, LINE_HALF, turnSeed,
+  stockPowers, createWorld, placeGobblers, randomBases, withBases, rng, playAiTurn, opponent, loser, aliveIndices, THEMES, tapTargets, rampSteer, STEER_RAMP, straightCrossing, HOLE_REACH, GOBBLER_RIM, COMET_R, turnSeed,
 } from '../src/logic.js';
 
 const R = 24;
@@ -250,8 +250,8 @@ test('the trace is frame-rate independent: distance, touches and the slow hit wi
   }
 });
 
-test('gobbler collision matches the drawing: the line edge meets the rim', () => {
-  assert.equal(HOLE_REACH, GOBBLER_RIM + LINE_HALF);
+test('gobbler collision matches the drawing: the comet edge meets the rim', () => {
+  assert.equal(HOLE_REACH, GOBBLER_RIM + COMET_R);
   for (const [off, eaten] of [[-0.5, true], [0.5, false]]) {
     const r = 18;
     const world = board({ holes: [{ x: 180 + r + HOLE_REACH + off, y: 380, r }] });
@@ -259,8 +259,8 @@ test('gobbler collision matches the drawing: the line edge meets the rim', () =>
     assert.equal(end.outcome.cause === 'hole', eaten, `offset ${off}`);
   }
   const src = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
-  assert.match(src, /h\.r \+ GOBBLER_RIM/, 'the rim is drawn at the collision radius minus the line half-width');
-  assert.match(src, /lineWidth = LINE_HALF \* 2/, 'the line is drawn at the width collision assumes');
+  assert.match(src, /h\.r \+ GOBBLER_RIM/, 'the rim is drawn at the collision radius minus the comet radius');
+  assert.match(src, /circle\(tip\.x, tip\.y, COMET_R\)/, 'the comet head is drawn at the radius collision assumes');
 });
 
 test('pacing: medium bots finish a round in a median of 25 turns or fewer on every theme and gobbler speed', () => {

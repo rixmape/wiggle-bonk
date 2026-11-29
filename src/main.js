@@ -32,9 +32,9 @@ const AI_STEP = 1 / 60;
 const SETUP_TITLES = { ai: 'Play the Bots', pvp: 'Play with Friend', daily: 'Daily Board' };
 const PRESET_LABELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard', custom: 'Custom' };
 const THEME_NOTES = {
-  meadow: 'Classic grass. Your line goes exactly where you steer.',
-  ice: 'Slippery! Your line keeps turning a moment after you let go.',
-  windy: 'A steady breeze pushes your line sideways. Aim upwind!',
+  meadow: 'Classic grass. No surprises.',
+  ice: 'Slippery! Turns keep going.',
+  windy: 'A breeze pushes you sideways.',
 };
 const POWER_FLASH = { shield: 'Shield up!', split: 'Split shot!', freeze: 'Freeze!' };
 
@@ -123,7 +123,6 @@ const levelList = () => (app.mode === 'guided' ? C.GUIDED : C.LEVELS);
 const isHuman = (side) => app.mode === 'pvp' || ((vsBots() || puzzleMode()) && side === 'player');
 const NAMES = { pvp: ['Player 1', 'Player 2'], demo: ['Bot A', 'Bot B'], ai: ['You', 'Bots'], daily: ['You', 'Bots'], campaign: ['You', 'Blips'], guided: ['You', 'Blips'] };
 const sideName = (side) => NAMES[app.mode][side === 'player' ? 0 : 1];
-const blipSymbol = (side) => (side === 'player' ? '#blip-mint' : '#blip-melon');
 const today = () => L.dateKey(new Date());
 
 let historyArmed = false;
@@ -154,6 +153,8 @@ function setState(state) {
   $('placehint').hidden = state !== 'place';
   $('prompt').querySelector('.promptrow').hidden = state === 'place';
   if (state !== 'aim') fieldTouches.clear();
+  if (state === 'aim') dismissNote();
+  if (state === 'menu') paintAvatars($('menu'));
   refreshPrompt();
   syncHistory();
 }
@@ -168,6 +169,12 @@ function toast(text, kind = 'hit') {
   void el.offsetWidth;
   el.className = `toast show ${kind}`;
   toastTimer = setTimeout(() => el.classList.remove('show'), TOAST_MS[kind] ?? TOAST_MS.default);
+}
+
+/** Hides a lingering note once the player launches, so it never sits over the field during a shot. */
+function dismissNote() {
+  const el = $('toast');
+  if (el.classList.contains('note')) { clearTimeout(toastTimer); el.classList.remove('show'); }
 }
 
 function paintPips(id, wins, total) {
@@ -219,15 +226,20 @@ function setPill(el, line) {
 function bonkLabel() {
   const armed = L.tapArmed(app.turn);
   if (app.flash && app.flash.until > app.t && !(app.turn && L.tapTarget(app.turn) >= 0)) return { text: app.flash.text, cls: 'slow', armed };
-  if (!armed) return { text: touchDevice ? 'Hold a side to steer' : '← → to steer', cls: '', armed };
+  if (!armed) return { text: touchDevice ? 'Hold a side to steer' : 'Steer', keys: !touchDevice, cls: '', armed };
   if (L.tapTarget(app.turn) >= 0 && settings.tapGuide) return { text: 'BONK NOW!', cls: 'hot', armed };
   return { text: 'BONK!', cls: '', armed };
 }
 
 function refreshBonk() {
   const btn = $('bonk-btn');
-  const { text, cls, armed } = bonkLabel();
-  if (btn.textContent !== text) btn.textContent = text;
+  const { text, keys, cls, armed } = bonkLabel();
+  const label = `${keys ? 'keys:' : ''}${text}`;
+  if (btn.dataset.label !== label) {
+    btn.dataset.label = label;
+    if (keys) btn.innerHTML = `<svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg>${text}`;
+    else btn.textContent = text;
+  }
   const className = `bonk-btn${cls ? ` ${cls}` : ''}`;
   if (btn.className !== className) btn.className = className;
   if (btn.getAttribute('aria-disabled') !== String(!armed)) btn.setAttribute('aria-disabled', String(!armed));
@@ -347,7 +359,7 @@ function startRound() {
 }
 
 function themeNote(world) {
-  if (world.theme === 'ice') return 'Ice board! Your line slides.';
+  if (world.theme === 'ice') return 'Ice board! Your comet slides.';
   if (world.theme === 'windy') return `Windy! The breeze blows ${world.wind > 0 ? 'right' : 'left'}.`;
   return null;
 }
@@ -384,8 +396,8 @@ function finishPlacement() {
   refreshScores();
   const first = L.openerFor(app.match, app.matchSeed);
   if (app.mode !== 'pvp' || side === 'enemy') plantGobblers();
-  if (app.mode === 'pvp' && side === 'player') handoff('enemy', 'Your turn to plant blips. No peeking, Player 1!', () => beginPlacement('enemy'));
-  else if (app.mode === 'pvp') handoff(first, `Blips are planted. ${sideName(first)} goes first!`, () => beginSide(first));
+  if (app.mode === 'pvp' && side === 'player') handoff('enemy', 'Plant your blips. No peeking!', () => beginPlacement('enemy'));
+  else if (app.mode === 'pvp') handoff(first, 'All planted. You go first!', () => beginSide(first));
   else beginSide(first);
   saveRun();
 }
@@ -460,7 +472,7 @@ function advanceTrace(dt, steer) {
   if (app.turn.phase === 'done') resolve();
 }
 
-/** A gentle sound and buzz the first time a human line comes close to each gobbler in a shot. */
+/** A gentle sound and buzz the first time a human comet comes close to each gobbler in a shot. */
 function warnNearGobblers() {
   for (const i of L.nearGobblers(app.world, app.turn, NEAR_GOBBLER)) {
     if (app.warned.has(i)) continue;
@@ -499,10 +511,10 @@ function puff(at) {
 function resolveLine(outcome, side) {
   const who = sideName(side);
   if (outcome.kind === 'hit') return vsBots() && side === 'enemy' ? 'The bots bonked one of yours!' : puzzleMode() ? 'Bonked a blip!' : `${who} bonked a blip!`;
-  if (outcome.cause === 'hole') return 'A gobbler ate the line';
+  if (outcome.cause === 'hole') return 'A gobbler ate the comet';
   if (outcome.cause === 'edge' && app.turn.slipped > 0) return 'Too slow! Bonk while the blip glows';
-  if (outcome.cause === 'edge') return 'The line ran off the edge';
-  return 'Bonked too soon. No blip under the tip';
+  if (outcome.cause === 'edge') return 'The comet flew off the edge';
+  return 'Bonked too soon. No blip under the comet';
 }
 
 function resolve() {
@@ -547,7 +559,7 @@ function advance() {
   if (!app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount, 7919)) >>> 0);
   const next = L.opponent(app.turnSide);
   app.turnCount += 1;
-  if (app.mode === 'pvp') handoff(next, `Your turn, ${sideName(next)}. Grab the phone!`, () => beginSide(next));
+  if (app.mode === 'pvp') handoff(next, 'Your turn. Grab the phone!', () => beginSide(next));
   else beginSide(next);
   saveRun();
 }
@@ -577,9 +589,9 @@ function finishRound(lost) {
   const viewerWon = !vsBots() || winner === 'player';
   $('round-kicker').textContent = `Round ${round} of ${app.match.rounds}`;
   $('round-title').textContent = vsBots() ? (winner === 'player' ? 'Round to you!' : 'Bots take this one!') : `Round to ${sideName(winner)}!`;
-  $('round-text').textContent = `Bonked in ${app.turnCount} turn${app.turnCount === 1 ? '' : 's'}. First to ${app.match.toWin} wins the match.`;
-  $('round-go').textContent = app.mode === 'demo' ? `Round ${round + 1} coming up` : `Tap anywhere for round ${round + 1}`;
-  $('round-blip').querySelector('use').setAttribute('href', blipSymbol(winner));
+  $('round-text').textContent = `First to ${app.match.toWin} wins`;
+  $('round-go').textContent = app.mode === 'demo' ? `Round ${round + 1} coming up` : `Tap for round ${round + 1}`;
+  $('round-blip').dataset.side = winner;
   paintTally('round');
   if (viewerWon) juice.sfx.win(); else juice.sfx.lose();
   app.timer = DEMO_ROUND_PAUSE;
@@ -587,6 +599,7 @@ function finishRound(lost) {
   saveRun();
   shownAt = now();
   setState('round');
+  paintAvatars($('round'));
 }
 
 function buildRain() {
@@ -608,7 +621,7 @@ function finishMatch() {
   $('over-kicker').textContent = matchLabel();
   $('over-title').textContent = vsBots() ? (winner === 'player' ? 'You win the match!' : 'Bots win the match!') : `${sideName(winner)} wins the match!`;
   $('over-text').textContent = viewerWon ? 'What a bonkfest! One more?' : 'So close! Shake it off and go again.';
-  $('over-blip').querySelector('use').setAttribute('href', blipSymbol(winner));
+  $('over-blip').dataset.side = winner;
   paintTally('over');
   $('rain').hidden = !viewerWon;
   $('share-btn').hidden = !app.daily;
@@ -621,20 +634,28 @@ function finishMatch() {
   }
   if (viewerWon) juice.sfx.win(); else juice.sfx.lose();
   setState('over');
+  paintAvatars($('over'));
 }
 
 function handoff(side, text, then) {
   app.handoffThen = then;
   $('handoff-title').textContent = `Pass to ${sideName(side)}`;
   $('handoff-text').textContent = text;
-  $('handoff-go').textContent = `${sideName(side)}, tap anywhere to start`;
+  $('handoff-go').textContent = 'Tap to start';
   $('handoff').classList.toggle('to-mint', side === 'player');
-  $('handoff-blip').querySelector('use').setAttribute('href', blipSymbol(side));
+  $('handoff-blip').dataset.side = side;
   shownAt = now();
   setState('handoff');
+  paintAvatars($('handoff'));
 }
 
 let shownAt = 0;
+
+/** Paints every blip avatar in a screen with the in-game blip drawing, outfit and palette. */
+function paintAvatars(root) {
+  const worn = wornCached();
+  for (const c of root.querySelectorAll('canvas[data-side]')) drawBlipPreview(c, c.dataset.side, worn && worn.side === c.dataset.side ? worn.id : null, settings.palette);
+}
 
 /** Continues from a tap-anywhere scene: the next round, or the next player after a handoff. */
 function continueScene() {
@@ -706,7 +727,7 @@ function finishGuided(cleared) {
   $('level-stars').hidden = true;
   $('level-kicker').textContent = `Warm-up ${app.level + 1} of ${C.GUIDED.length}`;
   $('level-title').textContent = !cleared ? 'Out of shots!' : last ? 'You are ready!' : 'Nice one!';
-  $('level-text').textContent = !cleared ? `${C.GUIDED[app.level].hint} Have another go!` : last ? 'Warm-up done. Time for a real game!' : 'On to the next step.';
+  $('level-text').textContent = !cleared ? `${C.GUIDED[app.level].hint} Have another go!` : last ? 'Time for a real game!' : 'On to the next step.';
   $('level-next').hidden = !cleared;
   $('level-next').textContent = last ? "Let's play!" : 'Next step';
   $('level-list').hidden = true;
@@ -808,7 +829,7 @@ function sceneNow() {
     particles: app.particles,
     place: app.state === 'place' ? app.place : null,
     select: app.state === 'select' ? app.select : null,
-    hideSide: app.mode === 'pvp' && app.place ? L.opponent(app.place.side) : null,
+    hideSide: app.place && (app.mode === 'pvp' || app.state === 'place') ? L.opponent(app.place.side) : null,
     tapLabel: app.state === 'aim',
     tapGuide: settings.tapGuide,
     outfit: wornCached(),
@@ -825,9 +846,6 @@ function render() {
       renderer.draw(sceneNow());
     }
   }
-  const steer = app.state === 'aim' ? steerInput() : 0;
-  setHidden($('glow-left'), steer >= 0);
-  setHidden($('glow-right'), steer <= 0);
   const hint = app.state === 'aim' && app.t < app.steerHintUntil;
   setHidden($('steer-hint'), !hint);
   if (hint) {
@@ -837,7 +855,7 @@ function render() {
   }
   if (app.state === 'aim') {
     setHidden($('tiltmeter'), !tiltSteering());
-    if (tiltSteering()) $('tiltknob').style.transform = `translateX(${steer * 62}px)`;
+    if (tiltSteering()) $('tiltknob').style.transform = `translateX(${steerInput() * 62}px)`;
     refreshBonk();
   }
 }
@@ -1347,7 +1365,7 @@ function openCampaign() {
     num.textContent = String(i + 1);
     const stars = document.createElement('span');
     stars.className = 'tile-stars';
-    if (open.enabled) stars.innerHTML = [0, 1, 2].map((k) => `<span class="${k < progress.stars[i] ? 'on' : ''}">${k < progress.stars[i] ? '★' : '☆'}</span>`).join('');
+    if (open.enabled) stars.innerHTML = [0, 1, 2].map((k) => `<i class="${k < progress.stars[i] ? 'on' : ''}"></i>`).join('');
     else stars.textContent = 'Locked';
     tile.append(num, stars);
     tile.addEventListener('click', () => {
@@ -1365,7 +1383,7 @@ function openWardrobe() {
   statsCache = null;
   outfitCache = null;
   const stats = loadStatsCached();
-  $('wardrobe-sub').textContent = `${stats.stars} ★, ${stats.wins} win${stats.wins === 1 ? '' : 's'}`;
+  $('wardrobe-sub').textContent = `${stats.stars} star${stats.stars === 1 ? '' : 's'}, ${stats.wins} win${stats.wins === 1 ? '' : 's'}`;
   $('outfits').replaceChildren(...Wd.OUTFITS.map((outfit) => {
     const open = R.outfitOption(outfit, stats);
     const card = document.createElement('button');
@@ -1532,7 +1550,7 @@ function refreshLevel() {
   if (!hasTilt() && performance.now() - calibOpenedAt > 1500 && $('calib-set').textContent !== 'Got it') {
     $('calib-text').textContent = touchDevice
       ? 'No tilt reaching us. That happens without https or when motion access is off. No worries! Hold a side of the field to steer.'
-      : 'No tilt sensor found here. Steer with the ← and → keys or hold a side of the field.';
+      : 'No tilt sensor found here. Steer with the arrow keys or hold a side of the field.';
     $('calib-set').textContent = 'Got it';
   }
 }
@@ -1598,7 +1616,6 @@ window.wiggleBonk = Object.freeze({
       time: app.turn.time, shield: app.turn.shield, taken: app.turn.taken, twin: Boolean(app.turn.twin), frozen: app.turn.frozenAt !== null },
   })),
   drawn: () => JSON.parse(JSON.stringify(renderer.stats)),
-  lineDiff: () => renderer.backDiff(sceneNow()),
   toScreen: (x, y) => renderer.toScreen({ x, y }, app.flip),
   toWorld: (x, y) => renderer.toWorld(x, y, app.flip),
   view: () => ({ ox: renderer.view.ox, oy: renderer.view.oy, scale: renderer.view.scale, cw: renderer.view.cw, ch: renderer.view.ch }),

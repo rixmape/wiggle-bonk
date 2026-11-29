@@ -1,6 +1,6 @@
 # Wiggle Bonk
 
-Wiggle a line past toothy gobblers and BONK the googly blips on the other side! Wiggle Bonk is a pocket-sized duel for your phone. Play the bots, pass the phone to a friend, chase today's Daily Board or crack a trail of puzzles. It runs in any modern browser, installs like an app and works offline.
+Steer a tiny comet past toothy gobblers and BONK the googly blips on the other side! Wiggle Bonk is a pocket-sized duel for your phone. Play the bots, pass the phone to a friend, chase today's Daily Board or crack a trail of puzzles. It runs in any modern browser, installs like an app and works offline.
 
 **Play it now at https://rixmape.github.io/wiggle-bonk/**
 
@@ -9,11 +9,11 @@ Wiggle a line past toothy gobblers and BONK the googly blips on the other side! 
 | Step | What you do |
 |---|---|
 | 1. Plant | Tap your meadow to drop your blips, or hit Shuffle |
-| 2. Launch | On your turn, tap one of your round blips. A tracer line shoots toward the other side. |
-| 3. Wiggle | Hold the left or right half of the screen to bend the line. Let go to fly straight. |
-| 4. BONK | When the tip touches an enemy blip (the square ones) it glows. Smash the big BONK! button right then. |
+| 2. Launch | On your turn, tap one of your round blips. A tiny comet shoots toward the other side. |
+| 3. Wiggle | Hold the left or right half of the screen to curve the comet. Let go to fly straight. |
+| 4. BONK | When the comet touches an enemy blip (the square ones) it glows. Smash the big BONK! button right then. |
 
-Watch out! Gobblers in the middle bog eat lines, and if the tip of your line crosses the edge of the field the shot is lost. Bonk every enemy blip to win the round, and win most rounds to take the match.
+Watch out! Gobblers in the middle bog eat comets, and a comet that leaves the field is lost. Bonk every enemy blip to win the round, and win most rounds to take the match.
 
 New here? The game starts you on a three-shot warm-up that teaches launching, steering and the edge rule before your first real match.
 
@@ -30,12 +30,12 @@ New here? The game starts you on a three-shot warm-up that teaches launching, st
 
 | Feature | What it does |
 |---|---|
-| Power-ups | Fly through a hexagon to grab it. A Shield survives one gobbler, a Split forks your line in two and a Freeze stops wandering gobblers. Each lasts for the rest of that shot. |
-| Board themes | Meadow plays it straight, Ice keeps your line turning after you let go and Windy pushes it sideways |
+| Power-ups | Fly through a hexagon to grab it. A Shield beats one gobbler, a Split forks your comet and a Freeze stops wandering gobblers. Each lasts one shot. |
+| Board themes | Meadow plays it straight, Ice keeps your comet turning after you let go and Windy pushes it sideways |
 | Quick setup | Pick Easy, Medium or Hard in one tap, or open Custom to tune every knob |
 | Wardrobe | Win matches and earn puzzle stars to dress your blips in bow ties, shades and more |
 | Pick up where you left off | Close the app mid-match and it resumes right where you were |
-| Friendly nudges | A soft pulse shows a launcher if you wait a while, and a gentle tone warns when your line nears a gobbler |
+| Friendly nudges | A soft pulse shows a launcher if you wait a while, and a gentle tone warns when your comet nears a gobbler |
 
 ## Settings and accessibility
 
@@ -47,7 +47,7 @@ New here? The game starts you on a three-shot warm-up that teaches launching, st
 | Reduce motion | Calms shakes, bobbing and animations. It follows your system setting until you switch it. |
 | Colour-blind colours | Sky blue and orange teams that stay apart for every common type of colour blindness. Teams also differ by shape, round versus square. |
 
-On a keyboard, ← and → steer and Space bonks.
+On a keyboard, the arrow keys steer and Space bonks.
 
 ## Run it locally
 

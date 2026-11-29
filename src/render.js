@@ -1,5 +1,5 @@
-/** Canvas renderer for Wiggle Bonk: themed terrain, blips and outfits, moving gobblers, power-ups, tracer branches, particles and labels. */
-import { W, H, ZONES, tipOf, rng, holesAt, POWER, GOBBLER_RIM, LINE_HALF } from './logic.js';
+/** Canvas renderer for Wiggle Bonk: themed terrain, blips and outfits, moving gobblers, power-ups, the comet, particles and labels. */
+import { W, H, ZONES, tipOf, rng, holesAt, POWER, GOBBLER_RIM, COMET_R } from './logic.js';
 import { THEME_TERRAIN, terrainFor, BANDS, terrainProps, bankWave, rippleAt, cloudX, streakX } from './terrain.js';
 
 export const PALETTE = {
@@ -32,6 +32,7 @@ const RAIL = 3;
 /** Soft side-edge rails: a thin ink line at reduced opacity with faint paper ticks. */
 export const EDGE = Object.freeze({ rail: 0.38, ticks: 0.55, width: RAIL });
 const OVERSCAN = 14;
+const COMET_TAIL = 9;
 const HUD_TOP = 72;
 const PROMPT_BOTTOM = H - 92;
 
@@ -109,6 +110,18 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.stroke();
   }
 
+  function sparkle(x, y, r, rot) {
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = rot + (k * Math.PI) / 4;
+      const rr = k % 2 ? r * 0.35 : r;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.sun;
+    ctx.fill();
+  }
+
   function outfit(id, r, eyeR) {
     if (!id || id === 'none') return;
     stats.outfits += 1;
@@ -172,56 +185,118 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.restore();
   }
 
-  function puddle(b, side, flip) {
+  function knockedOut(b, side, flip) {
     stats.puddles.push(TEAM_SHAPE[side]);
     ctx.save();
     ctx.translate(b.x, b.y);
     if (flip) ctx.rotate(Math.PI);
+    if (sprite) sprite(`ko|${side}|${b.r}|${colors.team[side]}`, b.r * 2.1, (p) => p.knockedOutBody(side, b.r));
+    else knockedOutBody(side, b.r);
+    ctx.restore();
+  }
+
+  /** A defeated blip, tipped over and squashed, greyed, with dizzy eyes, a plaster and circling stars. */
+  function knockedOutBody(side, r) {
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.82, r * 1.05, r * 0.24, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(34,17,77,0.2)';
+    ctx.fill();
+    ctx.save();
+    ctx.translate(0, r * 0.18);
+    ctx.rotate(side === 'player' ? -0.5 : 0.5);
+    ctx.scale(1.08, 0.8);
+    topper(side, r, muted(side === 'player' ? '#7be27b' : PALETTE.sun));
+    body(side, r);
+    ctx.fillStyle = muted(colors.team[side]);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.42, -r * 0.45, r * 0.26, r * 0.14, -0.6, 0, TAU);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fill();
+    const eyeR = r * 0.27;
+    for (const sx of [-1, 1]) {
+      const ex = sx * r * 0.34;
+      const ey = -r * 0.06;
+      circle(ex, ey, eyeR);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.stroke();
+      ctx.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const a = sx * (k / 24) * 3.2 * Math.PI;
+        const rr = eyeR * 0.78 * (k / 24);
+        ctx.lineTo(ex + Math.cos(a) * rr, ey + Math.sin(a) * rr);
+      }
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.24, r * 0.4);
+    for (let k = 1; k <= 4; k++) ctx.quadraticCurveTo(-r * 0.24 + (k - 0.5) * r * 0.12, r * (k % 2 ? 0.3 : 0.5), -r * 0.24 + k * r * 0.12, r * 0.4);
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(r * 0.42, -r * 0.7);
+    ctx.rotate(0.5);
+    for (const turn of [0, Math.PI / 2]) {
+      ctx.save();
+      ctx.rotate(turn);
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.3, -r * 0.1, r * 0.6, r * 0.2, r * 0.1);
+      ctx.fillStyle = PALETTE.paper;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = PALETTE.ink;
+    for (const [dx, dy] of [[-0.05, -0.05], [0.05, 0.05]]) { circle(dx * r, dy * r, Math.max(0.8, r * 0.03)); ctx.fill(); }
+    ctx.restore();
+    ctx.restore();
+    for (const [x, y, k, rot] of [[-0.75, -1.35, 0.3, 0.2], [0.05, -1.62, 0.24, -0.3], [0.8, -1.3, 0.27, 0.5]]) star(x * r, y * r, k * r, rot);
+  }
+
+  function muted(hex) {
+    const n = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+    const mix = [0, 1, 2].map((i) => Math.round(n(hex, i) * 0.45 + n(PALETTE.dust, i) * 0.55));
+    return `rgb(${mix.join(',')})`;
+  }
+
+  function topper(side, r, fill) {
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 2.5;
-    if (side === 'enemy') {
-      ctx.beginPath();
-      ctx.moveTo(0, -b.r * 0.5); ctx.lineTo(b.r * 0.45, -b.r * 0.95);
-      ctx.stroke();
-      circle(b.r * 0.45, -b.r * 0.98, Math.max(2, b.r * 0.12));
-      ctx.fillStyle = PALETTE.dust;
-      ctx.fill();
-      ctx.stroke();
+    ctx.fillStyle = fill;
+    if (side === 'player') {
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, -r + 1);
+        ctx.quadraticCurveTo(sx * r * 0.55, -r * 1.55, sx * r * 0.62, -r * 1.05);
+        ctx.quadraticCurveTo(sx * r * 0.25, -r * 0.95, 0, -r + 1);
+        ctx.fill();
+        ctx.stroke();
+      }
     } else {
       ctx.beginPath();
-      ctx.ellipse(-b.r * 0.25, -b.r * 0.62, b.r * 0.3, b.r * 0.13, -0.5, 0, TAU);
-      ctx.fillStyle = PALETTE.dust;
+      ctx.moveTo(0, -r * 0.92);
+      ctx.lineTo(r * 0.2, -r * 1.45);
+      ctx.stroke();
+      circle(r * 0.2, -r * 1.5, Math.max(2.5, r * 0.16));
+      ctx.fillStyle = fill;
       ctx.fill();
       ctx.stroke();
     }
-    ctx.save();
-    ctx.translate(0, b.r * 0.2);
-    ctx.scale(1.08, 0.62);
-    body(side, b.r);
-    ctx.restore();
-    ctx.fillStyle = PALETTE.dust;
-    ctx.fill();
-    ctx.globalAlpha = 0.45;
-    ctx.fillStyle = colors.team[side];
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.lineWidth = 2.2;
-    for (const sx of [-1, 1]) {
-      const ex = sx * b.r * 0.36;
-      const ey = b.r * 0.12;
-      ctx.beginPath();
-      ctx.moveTo(ex - 3.5, ey - 3.5); ctx.lineTo(ex + 3.5, ey + 3.5);
-      ctx.moveTo(ex + 3.5, ey - 3.5); ctx.lineTo(ex - 3.5, ey + 3.5);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   function blip(b, i, side, t, ta, opts) {
     const { look, glow, guide, selectable, cursor, lifted, invalid, flip, wear } = opts;
-    if (!b.alive) { puddle(b, side, flip); return; }
+    if (!b.alive) { knockedOut(b, side, flip); return; }
     stats.shapes[side] = TEAM_SHAPE[side];
     ctx.save();
     const bob = Math.sin(ta * 3 + i * 1.3) * 1.6 - (selectable ? Math.abs(Math.sin(ta * 6 + i)) * 5 : 0) - (lifted ? 8 : 0);
@@ -283,28 +358,7 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
   }
 
   function blipBase(side, r, glow, invalid) {
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 2.5;
-    if (side === 'player') {
-      ctx.fillStyle = '#7be27b';
-      for (const sx of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(0, -r + 1);
-        ctx.quadraticCurveTo(sx * r * 0.55, -r * 1.55, sx * r * 0.62, -r * 1.05);
-        ctx.quadraticCurveTo(sx * r * 0.25, -r * 0.95, 0, -r + 1);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.92);
-      ctx.lineTo(r * 0.2, -r * 1.45);
-      ctx.stroke();
-      circle(r * 0.2, -r * 1.5, Math.max(2.5, r * 0.16));
-      ctx.fillStyle = PALETTE.sun;
-      ctx.fill();
-      ctx.stroke();
-    }
+    topper(side, r, side === 'player' ? '#7be27b' : PALETTE.sun);
     body(side, r);
     ctx.fillStyle = colors.team[side];
     ctx.fill();
@@ -410,7 +464,7 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.restore();
   }
 
-  return { ctx, blip, blipBase, blipTop, puddle, body, star, power, powerIcon, outfit, circle, unitGlow };
+  return { ctx, blip, blipBase, blipTop, knockedOut, knockedOutBody, body, star, sparkle, power, powerIcon, outfit, circle, unitGlow };
 }
 
 const UNIT_GRADIENTS = Object.freeze({
@@ -423,13 +477,13 @@ const UNIT_GRADIENTS = Object.freeze({
 export function drawBlipPreview(canvas, side, outfit, palette = 'standard') {
   const ctx = canvas.getContext('2d');
   const dpr = pixelRatio();
-  const size = canvas.clientWidth || canvas.width;
+  const size = canvas.clientWidth || Number(canvas.dataset.size ??= canvas.width);
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size, size);
   const stats = { outfits: 0, rings: 0, puddles: [], shapes: {} };
-  const r = size * 0.4;
+  const r = size * 0.36;
   painter(ctx, stats, { team: TEAM_COLORS[palette] ?? TEAM_COLORS.standard }).blip({ x: size / 2, y: size * 0.6, r, alive: true }, 0, side, 0, 0, { wear: outfit });
   return stats;
 }
@@ -438,14 +492,14 @@ export function drawBlipPreview(canvas, side, outfit, palette = 'standard') {
 export function drawPowerPreview(canvas, kind) {
   const ctx = canvas.getContext('2d');
   const dpr = pixelRatio();
-  const size = canvas.clientWidth || canvas.width;
+  const size = canvas.clientWidth || Number(canvas.dataset.size ??= canvas.width);
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
   ctx.setTransform(dpr * size / (POWER.r * 2 + 16), 0, 0, dpr * size / (POWER.r * 2 + 16), 0, 0);
   painter(ctx, { outfits: 0 }).power({ x: POWER.r + 8, y: POWER.r + 8, kind }, 0, 0);
 }
 
-/** Renderer with one on-screen canvas and an offscreen back layer holding the terrain and finished line segments. Each frame restores only the boxes sprites covered last frame, then draws the sprites. */
+/** Renderer with one on-screen canvas and an offscreen back layer holding the terrain. Each frame restores only the boxes sprites covered last frame, then draws the sprites. */
 export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const backCanvas = document.createElement('canvas');
@@ -454,7 +508,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   const stats = {
     overscan: 0, faceOnTop: false, labelBoxes: [], holes: 0, holePositions: [], labels: 0, rings: 0, shake: { x: 0, y: 0 }, bases: { player: 0, enemy: 0 }, puddles: [],
     powers: [], shields: 0, branches: 0, frozen: false, theme: 'meadow', streaks: 0, outfits: 0, shapes: {},
-    frames: 0, backPaints: 0, lineSegments: 0, dpr: 1, palette: 'standard', idlePulse: false,
+    frames: 0, backPaints: 0, dpr: 1, palette: 'standard', idlePulse: false,
   };
   const look = { team: TEAM_COLORS.standard };
   const spriteStats = { outfits: 0, rings: 0, puddles: [], shapes: {} };
@@ -496,10 +550,9 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   const backPaint = painter(bctx, stats, look);
   const circle = paint.circle;
   let terrain = null;
-  let back = { key: null, branches: new Map(), stubs: 0, shake: '' };
+  let back = { key: null, shake: '' };
   let dirty = [];
   let painted = null;
-  let fresh = [];
   let full = true;
   let lastShake = '';
 
@@ -534,7 +587,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     view.ox = (view.cw - W * view.scale) / 2;
     view.oy = (view.ch - H * view.scale) / 2;
     terrain = null;
-    back = { key: null, branches: new Map(), stubs: 0, shake: '' };
+    back = { key: null, shake: '' };
   }
 
   /** Switches the team and gobbler colours between the standard and colour-blind-safe looks. */
@@ -808,81 +861,16 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     full = true;
   }
 
-  const DASH = [2, 12];
-  /** True when a round colour cap restarted at this arc length covers no dash, so dashes restroked from it are never drawn twice. */
-  const inDashGap = (arc) => { const phase = arc % (DASH[0] + DASH[1]); return phase >= 7 && phase <= 11.5; };
-  const branchKey = (pts) => `${pts[0].x.toFixed(3)},${pts[0].y.toFixed(3)}`;
-
-  /** Strokes points[from..] of one branch onto the back canvas, re-stroking the colour a little behind so the new ink cap never shows through. */
-  function strokeBranch(pts, side, entry, alpha) {
-    const from = Math.max(0, entry.drawn - 1);
-    if (pts.length < 2 || from >= pts.length - 1) return;
-    for (let i = entry.arc.length; i < pts.length; i++) entry.arc.push(i ? entry.arc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) : 0);
-    let redo = from;
-    while (redo > 0 && entry.arc[from] - entry.arc[redo] < LINE_HALF * 2 + 2) redo -= 1;
-    let gap = redo;
-    while (gap > 0 && !inDashGap(entry.arc[gap])) gap -= 1;
-    if (inDashGap(entry.arc[gap])) redo = gap;
-    let dash = redo;
-    while (dash > 0 && entry.arc[redo] - entry.arc[dash] < 4 && !inDashGap(entry.arc[redo])) dash -= 1;
-    const path = (start) => {
-      bctx.beginPath();
-      bctx.moveTo(pts[start].x, pts[start].y);
-      for (let i = start + 1; i < pts.length; i++) bctx.lineTo(pts[i].x, pts[i].y);
-    };
-    bctx.save();
-    bctx.globalAlpha = alpha;
-    bctx.lineCap = 'round';
-    bctx.lineJoin = 'round';
-    path(from);
-    bctx.strokeStyle = PALETTE.ink;
-    bctx.lineWidth = LINE_HALF * 2;
-    bctx.stroke();
-    path(redo);
-    bctx.strokeStyle = look.team[side];
-    bctx.lineWidth = 5.5;
-    bctx.stroke();
-    path(dash);
-    bctx.setLineDash(DASH);
-    bctx.lineDashOffset = entry.arc[dash];
-    bctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    bctx.lineWidth = 2.5;
-    bctx.stroke();
-    bctx.restore();
-    const m = bctx.getTransform();
-    const k = Math.hypot(m.a, m.b);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = redo; i < pts.length; i++) {
-      const px = m.a * pts[i].x + m.c * pts[i].y + m.e;
-      const py = m.b * pts[i].x + m.d * pts[i].y + m.f;
-      x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py);
-    }
-    const pad = (LINE_HALF + 2) * k;
-    fresh.push([x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad]);
-    stats.lineSegments += pts.length - 1 - from;
-    entry.drawn = pts.length;
-  }
-
-  /** Brings the back canvas up to date: terrain once per theme, flip, palette and turn, then only the newest line segments each frame. */
+  /** Brings the back canvas up to date, repainting the terrain only when the theme, flip or palette changes. */
   function syncBack(scene, theme) {
     const { turn, flip } = scene;
-    const stubs = turn?.stubs ?? [];
-    const live = turn ? [turn.points, ...(turn.twin ? [turn.twin.points] : [])] : [];
-    const key = `${theme}|${flip ? 1 : 0}|${look.team.player}|${turn && turn.points.length ? `${scene.turnId ?? ''}:${turn.side}:${branchKey(stubs[0] ?? turn.points)}` : '-'}`;
-    const stale = key !== back.key || stubs.length !== back.stubs || live.some((pts) => (back.branches.get(branchKey(pts))?.drawn ?? 0) > pts.length);
-    if (stale) {
+    const key = `${theme}|${flip ? 1 : 0}|${look.team.player}`;
+    if (key !== back.key) {
       repaintBack(theme, flip);
-      back = { key, branches: new Map(), stubs: stubs.length, shake: back.shake };
-      backTransform(flip);
-      for (const pts of stubs) strokeBranch(pts, turn.side, { drawn: 0, arc: [] }, 0.45);
-    } else backTransform(flip);
-    for (const pts of live) {
-      if (!pts.length) continue;
-      const k = branchKey(pts);
-      if (!back.branches.has(k)) back.branches.set(k, { drawn: 0, arc: [] });
-      strokeBranch(pts, turn.side, back.branches.get(k), 1);
+      back = { key, shake: back.shake };
     }
-    stats.branches = live.length;
+    backTransform(flip);
+    stats.branches = turn && turn.phase === 'trace' ? 1 + (turn.twin ? 1 : 0) : 0;
   }
 
   /** Copies a device-pixel box of the back layer onto the screen canvas at the current shake offset; with no box it copies the whole view. */
@@ -1020,47 +1008,72 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   }
 
 
-  function tipMarks(branch, t, shield) {
+  /** A tiny comet at the tip with a short fading sparkle tail along the recent path. */
+  function comet(branch, side, t, shield) {
     const tip = tipOf(branch);
+    const pts = branch.points;
     mark(tip.x, tip.y, 46);
     ctx.save();
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.3;
     ctx.setLineDash([3, 7]);
     ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
+    ctx.moveTo(tip.x + Math.cos(branch.heading) * 10, tip.y + Math.sin(branch.heading) * 10);
     ctx.lineTo(tip.x + Math.cos(branch.heading) * 40, tip.y + Math.sin(branch.heading) * 40);
     ctx.stroke();
     ctx.setLineDash([]);
+    const tail = COMET_TAIL;
+    for (let k = tail; k >= 1; k--) {
+      const p = pts[Math.max(0, pts.length - 1 - k * 2)];
+      const fade = 1 - k / (tail + 1);
+      ctx.globalAlpha = fade * 0.85;
+      circle(p.x, p.y, COMET_R * (0.25 + fade * 0.6));
+      ctx.fillStyle = k % 3 === 0 ? PALETTE.sun : look.team[side];
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
+    for (let k = 1; k <= 3; k++) {
+      const p = pts[Math.max(0, pts.length - 1 - k * 5)];
+      const wob = Math.sin(t * 18 + k * 2.1) * 3;
+      const sx = p.x + Math.sin(branch.heading) * wob, sy = p.y - Math.cos(branch.heading) * wob;
+      paint.sparkle(sx, sy, 3.2 - k * 0.6, t * 6 + k);
+    }
     ctx.save();
     ctx.translate(tip.x, tip.y);
-    ctx.scale(20, 20);
+    ctx.scale(14, 14);
     circle(0, 0, 1);
     ctx.fillStyle = paint.unitGlow('tip', 0.05);
     ctx.fill();
     ctx.restore();
     if (shield) {
       stats.shields += 1;
-      circle(tip.x, tip.y, 16 + Math.sin(t * 8) * 1.5);
+      circle(tip.x, tip.y, 12 + Math.sin(t * 8) * 1.2);
       ctx.fillStyle = 'rgba(255,246,227,0.45)';
       ctx.fill();
       ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.strokeStyle = PALETTE.sun;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
-    paint.star(tip.x, tip.y, 9 + Math.sin(t * 25) * 1.2, t * 4);
+    circle(tip.x, tip.y, COMET_R);
+    ctx.fillStyle = PALETTE.sun;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    circle(tip.x - COMET_R * 0.3, tip.y - COMET_R * 0.3, COMET_R * 0.3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
     ctx.restore();
   }
 
-  function tracer(turn, t) {
+  function cometTurn(turn, t) {
     if (turn.phase !== 'trace') return;
-    tipMarks(turn, t, turn.shield);
-    if (turn.twin) tipMarks(turn.twin, t, turn.shield);
+    comet(turn, turn.side, t, turn.shield);
+    if (turn.twin) comet(turn.twin, turn.side, t, turn.shield);
   }
 
   function particles(list) {
@@ -1150,20 +1163,17 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     const { world, turn, flip, t, shake = 0, calm = false } = scene;
     const ta = calm ? 0 : t;
     const { dpr, scale, ox, oy } = view;
-    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, lineSegments: 0, idlePulse: false });
+    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, idlePulse: false });
     stats.frames += 1;
     stats.shake = shakeOffset(calm ? 0 : shake, t);
     const theme = world?.theme ?? scene.theme ?? 'meadow';
     stats.theme = theme;
-    fresh = [];
     syncBack(scene, theme);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const shakeKey = `${stats.shake.x},${stats.shake.y}`;
-    const o = OVERSCAN * view.dpr;
     if (full || painted === null || shakeKey !== lastShake) { restore(); stats.fullRestores = (stats.fullRestores ?? 0) + 1; }
     else {
       for (const box of painted) restore(box);
-      for (const [x, y, w, h] of fresh) restore([x - o + stats.shake.x * view.dpr, y - o + stats.shake.y * view.dpr, w, h]);
     }
     full = false;
     lastShake = shakeKey;
@@ -1222,34 +1232,12 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
         else paint.blip(drawn, i, side, t, ta, opts);
       });
     }
-    if (turn) tracer(turn, t);
+    if (turn) cometTurn(turn, t);
     for (const [b, i, side, opts] of top) { paint.blip(b, i, side, t, ta, opts); stats.faceOnTop = true; }
     particles(scene.particles ?? []);
     for (const l of labels) { label(l.text, l.p, flip); stats.labels += 1; }
     stats.dirtyArea = Math.round(dirty.reduce((a, [, , w, h]) => a + w * h, 0) / (canvas.width * canvas.height) * 100);
   }
 
-  /** Pixels of the back layer that differ from a full repaint of the same scene, for checking the incremental line strokes. */
-  function backDiff(scene) {
-    const theme = scene.world?.theme ?? 'meadow';
-    stats.shake = { x: 0, y: 0 };
-    syncBack(scene, theme);
-    const before = bctx.getImageData(0, 0, backCanvas.width, backCanvas.height).data;
-    back.key = null;
-    syncBack(scene, theme);
-    const after = bctx.getImageData(0, 0, backCanvas.width, backCanvas.height).data;
-    const white = (d, i) => d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230;
-    let off = 0;
-    let dashes = 0;
-    let dashOff = 0;
-    for (let i = 0; i < before.length; i += 4) {
-      if (Math.max(Math.abs(before[i] - after[i]), Math.abs(before[i + 1] - after[i + 1]), Math.abs(before[i + 2] - after[i + 2])) > 48) off++;
-      if (white(after, i)) dashes++;
-      if (white(after, i) !== white(before, i)) dashOff++;
-    }
-    painted = null;
-    return { off, total: before.length / 4, dashes, dashOff };
-  }
-
-  return { resize, toWorld, toScreen, draw, setPalette, backDiff, view, stats };
+  return { resize, toWorld, toScreen, draw, setPalette, view, stats };
 }

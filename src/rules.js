@@ -110,9 +110,9 @@ export const PRESETS = Object.freeze({
 export const PRESET_NAMES = Object.freeze(Object.keys(PRESETS));
 export const PRESET_CHOICES = Object.freeze([...PRESET_NAMES, 'custom']);
 export const PRESET_NOTES = Object.freeze({
-  easy: 'Slow line, few gobblers, chunky blips and sleepy bots. Best of 3.',
+  easy: 'Slow comet, few gobblers, chunky blips and sleepy bots. Best of 3.',
   medium: 'The classic mix. Best of 5.',
-  hard: 'Zoomy line, lots of wandering gobblers, small blips and sharp bots.',
+  hard: 'Zoomy comet, lots of wandering gobblers, small blips and sharp bots.',
   custom: 'Your own mix. Change anything below.',
 });
 
@@ -193,7 +193,7 @@ export function outfitOption(outfit, stats) {
   const stars = stats?.stars ?? 0;
   const wins = stats?.wins ?? 0;
   const need = outfit.unlock ?? {};
-  if ((need.stars ?? 0) > stars) return { enabled: false, reason: `Earn ${need.stars} puzzle stars to unlock. You have ${stars}.`, short: `Earn ${need.stars} stars`, progress: `${stars} / ${need.stars} ★` };
+  if ((need.stars ?? 0) > stars) return { enabled: false, reason: `Earn ${need.stars} puzzle stars to unlock. You have ${stars}.`, short: `Earn ${need.stars} stars`, progress: `${stars} / ${need.stars} stars` };
   if ((need.wins ?? 0) > wins) return { enabled: false, reason: `Win ${need.wins} match${need.wins === 1 ? '' : 'es'} against the bots to unlock. You have ${wins}.`, short: `Win ${need.wins} vs bots`, progress: `${wins} / ${need.wins} wins` };
   return { enabled: true, reason: null, short: null, progress: null };
 }

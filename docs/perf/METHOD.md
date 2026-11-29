@@ -26,10 +26,10 @@ A steady 60 fps on a mid-range Android phone. Headless desktop Chrome with softw
 |---|---|---|
 | `menu` | Main menu with its logo, mascot and confetti loops | `?seed=18` |
 | `setup` | Play the Bots setup screen | |
-| `select-bounce` | Choosing a launcher, blips bouncing | Meadow, still, no gobblers, no power-ups, Chill line, `?seed=13` |
+| `select-bounce` | Choosing a launcher, blips bouncing | Meadow, still, no gobblers, no power-ups, Chill comet, `?seed=13` |
 | `aim-early` | First 1.5 s of a human shot | Same board |
-| `aim-long-line` | The next 3 s of that shot while alternating ← and → every 350 ms, so the line grows long and wiggly | Same board |
-| `aim-moving-gobblers-powerups` | 3 s of a wiggling shot | Windy, 12 fast moving gobblers, power-ups on, Chill line, `?seed=6` |
+| `aim-long-line` | The next 3 s of that shot while alternating ← and → every 350 ms, so the comet path grows long and wiggly | Same board |
+| `aim-moving-gobblers-powerups` | 3 s of a wiggling shot | Windy, 12 fast moving gobblers, power-ups on, Chill comet, `?seed=6` |
 | `pause-over-board` | Pause sheet over a live board | Same busy board |
 
 ## Metrics
@@ -57,4 +57,4 @@ Each run writes `<label>-raw.json` (every frame interval plus metrics) and `<lab
 
 ## Budget check
 
-`THROTTLE=4 BUDGET='{"p95ms":20,"busyPct":95}' env -u TMPDIR node tests/perf.mjs http://localhost:8091/` exits non-zero when any scenario exceeds the budget. It is timing-dependent, so `./check.sh` does not run it. `./check.sh` instead runs a deterministic browser check (`performance: DPR capped at 2, the frame loop rests behind menus and pause, finished lines are stroked once` in `tests/browser.mjs`).
+`THROTTLE=4 BUDGET='{"p95ms":20,"busyPct":95}' env -u TMPDIR node tests/perf.mjs http://localhost:8091/` exits non-zero when any scenario exceeds the budget. It is timing-dependent, so `./check.sh` does not run it. `./check.sh` instead runs a deterministic browser check (`performance: DPR capped at 2, the frame loop rests behind menus and pause, the terrain is painted once per shot` in `tests/browser.mjs`).

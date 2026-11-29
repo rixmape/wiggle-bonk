@@ -9,23 +9,23 @@ The full rules, modes, setup, settings, storage and Back behaviour. The player g
 | Field | Portrait, three bands. The opponent's meadow is at the top, the gobbler bog in the middle quarter and your meadow at the bottom. Gobblers appear once both teams have planted. They guard the straight lanes of both teams, alternating from a seeded side while the gobbler budget lasts. Each guard sits where a straight shot crosses the bog after wind drift, at the spot a swaying gobbler reaches when the shot arrives (`placeGobblers`, `straightCrossing` in `src/logic.js`). On ice and moving boards only 75% of lanes get a guard (`GUARD_SHARE`), and moving gobblers pick a fresh seeded sway phase after every turn (`swayOffset`). |
 | Teams | Player 1 blips are round, mint and wear a leaf sprout. Player 2 and bot blips are rounded squares, melon and wear an antenna. Shape and topper tell the teams apart without colour. Outfits and the colour-blind look never change either. |
 | Placement | Bot blips are placed at random. You plant yours by hand in your meadow, or tap Shuffle. The bog stays empty while you plant. In Play with Friend each player plants without seeing the other's blips. |
-| Launch | On your turn tap one of your surviving blips. A tracer line grows from it toward the other side. |
-| Steer | Hold the left or right half of the field to bend the line that way. Turning builds from nothing to full over 0.13 s of hold (`rampSteer`), so a quick tap only nudges. Both halves held, or none, flies straight. Turning, slowing inside a blip and touch detection run in 2.5-unit sub-steps, so they behave the same at any frame rate. Keyboard ← and → turn fully at once. Tilt to steer is optional (see Settings). |
-| Bonk | The BONK! button in the bottom bar is the only way to bonk (Space on a keyboard). It stays dim and reads "Hold a side to steer" until the line is armed, which means it has travelled 40 units and left its own half (`tapArmed`). Presses before that are ignored. |
-| Hit | BONK while a tracer tip touches an enemy blip. Every tip touching a blip bonks it, so a split shot can bonk two at once. The blip glows while it is hittable. With the tap guide on it also shows a "TAP!" sticker and a spinning ring, and the button reads "BONK NOW!". The tracer slows to half speed inside a blip and stays hittable for 0.15 s after leaving. Leaving without a bonk flashes "Too slow!". |
-| Miss | The turn ends on a BONK with no blip under a tip, on a gobbler eating the line, or when the tip crosses the edge of the field (`tip.x < 0`, `tip.x > W`, `tip.y < 0` or `tip.y > H` in `advanceBranch`). The line body may brush the edge. Only the tip crossing it loses the shot. A gobbler eats the line once its 5-unit-wide edge meets the drawn rim (`HOLE_REACH = GOBBLER_RIM + LINE_HALF`). Pressing the field never ends a turn. |
-| Near-gobbler cue | The first time your line's tip comes within 16 units of a gobbler's bite range in a shot, a soft low tone plays and the phone gives an 8 ms buzz. Each gobbler cues at most once per shot (`nearGobblers` in `src/logic.js`, `warnNearGobblers` in `src/main.js`). A gobbler a shield is passing through does not cue. Bot shots never cue. |
+| Launch | On your turn tap one of your surviving blips. A tiny comet flies from it toward the other side. It leaves no line behind. |
+| Steer | Hold the left or right half of the field to curve the comet that way. Turning builds from nothing to full over 0.13 s of hold (`rampSteer`), so a quick tap only nudges. Both halves held, or none, flies straight. Turning, slowing inside a blip and touch detection run in 2.5-unit sub-steps, so they behave the same at any frame rate. The left and right arrow keys turn fully at once. Tilt to steer is optional (see Settings). |
+| Bonk | The BONK! button in the bottom bar is the only way to bonk (Space on a keyboard). It stays dim and reads "Hold a side to steer" until the comet is armed, which means it has travelled 40 units and left its own half (`tapArmed`). Presses before that are ignored. |
+| Hit | BONK while a comet touches an enemy blip. Every comet touching a blip bonks it, so a split shot can bonk two at once. The blip glows while it is hittable. With the tap guide on it also shows a "TAP!" sticker and a spinning ring, and the button reads "BONK NOW!". The comet slows to half speed inside a blip and stays hittable for 0.15 s after leaving. Leaving without a bonk flashes "Too slow!". |
+| Miss | The turn ends on a BONK with no blip under a comet, on a gobbler eating the comet, or when the comet's centre crosses the edge of the field (`tip.x < 0`, `tip.x > W`, `tip.y < 0` or `tip.y > H` in `advanceBranch`). A gobbler eats the comet once its 5-unit radius meets the drawn rim (`HOLE_REACH = GOBBLER_RIM + COMET_R`). Pressing the field never ends a turn. |
+| Near-gobbler cue | The first time your comet comes within 16 units of a gobbler's bite range in a shot, a soft low tone plays and the phone gives an 8 ms buzz. Each gobbler cues at most once per shot (`nearGobblers` in `src/logic.js`, `warnNearGobblers` in `src/main.js`). A gobbler a shield is passing through does not cue. Bot shots never cue. |
 | Round | Turns alternate. The first side with no blips left loses the round. A seeded coin picks who opens the match, then the loser of each round opens the next (`openerFor`). Every round is a fresh board. |
 | Match | Best of 3, 5 or 7. The first side to win a majority of rounds wins. |
 
 ## Power-ups
 
-Hexagon badges drop in the bog when power-ups are on, two per round, topped up when the board runs dry. The tracer grabs one by flying through it.
+Hexagon badges drop in the bog when power-ups are on, two per round, topped up when the board runs dry. The comet grabs one by flying through it.
 
 | Power-up | Badge | Effect | Indicator while active |
 |---|---|---|---|
-| Shield | Sun hexagon, shield icon | The line survives one gobbler, then the shield pops | Paper bubble with a sun ring around the tip |
-| Split | Lilac hexagon, fork icon | The line forks in two and both tips steer the same way. Either tip can bonk. A gobbled tip stays as a faded stub while the other flies on. | Two live branches |
+| Shield | Sun hexagon, shield icon | The comet survives one gobbler, then the shield pops | Paper bubble with a sun ring around the tip |
+| Split | Lilac hexagon, fork icon | The comet forks in two and both steer the same way. Either can bonk. A gobbled comet vanishes while the other flies on. | Two comets |
 | Freeze | Sky hexagon, snowflake icon | Wandering gobblers stop where they are | Dashed frost rings and cracks on every gobbler |
 
 Power-ups last for the rest of the shot that grabbed them, not for a time. A duration ring would have nothing to count down, so the game has none. The per-shot indicators above show what is active.
@@ -34,11 +34,11 @@ Power-ups last for the rest of the shot that grabbed them, not for a time. A dur
 
 | Theme | Behaviour |
 |---|---|
-| Meadow | The line turns exactly while you steer |
-| Ice | Steering has inertia. The line keeps turning a moment after you let go (`ICE.grip` = 3). |
-| Windy | A 20 units/s crosswind pushes the line sideways. Its direction is seeded per round and shown by wind streaks and a note. |
+| Meadow | The comet turns exactly while you steer |
+| Ice | Steering has inertia. The comet keeps turning a moment after you let go (`ICE.grip` = 3). |
+| Windy | A 20 units/s crosswind pushes the comet sideways. Its direction is seeded per round and shown by wind streaks and a note. |
 
-Moving gobblers (off, slow, fast) sway sideways from where they were planted once a line launches and stand still between turns.
+Moving gobblers (off, slow, fast) sway sideways from where they were planted once a comet launches and stand still between turns.
 
 ## Modes
 
@@ -86,7 +86,7 @@ Each row is one round. 🟩 is a round you won and 🟥 one you lost. Each 💥 
 
 Every match mode opens a setup screen before placement. The top offers four choices in one row (Easy, Medium, Hard, Custom) and the board theme. A Custom section, closed by default, groups every other option under Match, Blips, Gobblers and Power-ups. Changing anything in Custom switches to Custom, starting from the values on screen. The theme never changes the preset. "Surprise me" rolls a random Custom mix that contains only available options.
 
-| Preset | Bot brains | Rounds | Line speed | Gobblers | Moving | Blip size | Power-ups |
+| Preset | Bot brains | Rounds | Comet speed | Gobblers | Moving | Blip size | Power-ups |
 |---|---|---|---|---|---|---|---|
 | Easy | Easy | 3 | Chill | 4, size 12 | Off | 28 | On |
 | Medium | Medium | 5 | Normal | 7, size 14 | Off | 24 | On |
@@ -99,7 +99,7 @@ Every preset uses 4 blips per team and all three power-up kinds, subject to the 
 | Bot brains | Easy, Medium, Hard | Bots in the match (hidden in Play with Friend) |
 | Board theme | Meadow, Ice, Windy | |
 | Rounds, best of | 3, 5, 7 | |
-| Line speed | Chill (0.8×), Normal, Zoom (1.25×) | |
+| Comet speed | Chill (0.8×), Normal, Zoom (1.25×) | |
 | Gobblers | 0 to 14 | |
 | Gobbler size | 8 to 26 | At least one gobbler |
 | Moving gobblers | Off, Slow, Fast | At least one gobbler |

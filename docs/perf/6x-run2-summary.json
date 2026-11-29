@@ -2,7 +2,7 @@
   "notes": "quietBusyPct is main-thread task time over 1.5 s with no frame recorder running. Aim scenarios hold alternate arrow keys every 350 ms.",
   "extraQuery": "",
   "label": "6x-run2",
-  "date": "2026-11-29T07:19:03.809Z",
+  "date": "2026-11-29T13:33:26.443Z",
   "viewport": {
     "width": 390,
     "height": 844
@@ -17,16 +17,16 @@
       "frames": 237,
       "fps": 60,
       "p50ms": 16.7,
-      "p95ms": 16.8,
+      "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 3.8,
-      "quietBusyPct": 0.1
+      "busyPct": 3.6,
+      "quietBusyPct": 0.4
     },
     {
       "scenario": "setup",
       "endState": "setup",
-      "frames": 239,
+      "frames": 238,
       "fps": 60,
       "p50ms": 16.7,
       "p95ms": 16.7,
@@ -38,62 +38,62 @@
     {
       "scenario": "select-bounce",
       "endState": "select",
-      "frames": 238,
+      "frames": 237,
       "fps": 60,
       "p50ms": 16.7,
       "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 64.4,
-      "quietBusyPct": 60.9
+      "busyPct": 41.9,
+      "quietBusyPct": 39.8
     },
     {
       "scenario": "aim-early",
       "endState": "aim",
-      "frames": 88,
+      "frames": 87,
       "fps": 60,
       "p50ms": 16.7,
-      "p95ms": 16.8,
+      "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 59.4,
+      "busyPct": 39.4,
       "quietBusyPct": null
     },
     {
       "scenario": "aim-long-line",
-      "endState": "resolve",
+      "endState": "aim",
+      "frames": 177,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 44.8,
+      "quietBusyPct": null
+    },
+    {
+      "scenario": "aim-moving-gobblers-powerups",
+      "endState": "ai",
       "frames": 178,
       "fps": 60,
       "p50ms": 16.7,
       "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 62.4,
-      "quietBusyPct": null
-    },
-    {
-      "scenario": "aim-moving-gobblers-powerups",
-      "endState": "ai",
-      "frames": 177,
-      "fps": 60,
-      "p50ms": 16.7,
-      "p95ms": 16.8,
-      "maxms": 16.8,
-      "jankPct": 0,
-      "busyPct": 69.7,
+      "busyPct": 49.8,
       "quietBusyPct": null
     },
     {
       "scenario": "pause-over-board",
       "endState": "paused",
-      "frames": 239,
+      "frames": 238,
       "fps": 60,
       "p50ms": 16.7,
-      "p95ms": 16.7,
+      "p95ms": 16.8,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 12.8,
-      "quietBusyPct": 0.1
+      "busyPct": 6.8,
+      "quietBusyPct": 0.3
     }
   ]
 }

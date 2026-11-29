@@ -59,7 +59,7 @@ async function holdField(side, ms) {
   await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await sleep(ms);
   const s = await snap(c);
-  s.glow = await c.evaluate("({ left: !document.getElementById('glow-left').hidden, right: !document.getElementById('glow-right').hidden })");
+  s.overlay = await c.evaluate("[...document.querySelectorAll('#app > *')].some((el) => !el.hidden && el.offsetWidth && getComputedStyle(el).backgroundImage.includes('gradient') && getComputedStyle(el).position === 'absolute')");
   await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   return s;
 }
@@ -79,8 +79,8 @@ try {
       expect(await hidden('hud'), 'hud steps aside for the win screen');
       expect(await text('over-you-name') === 'Bot A' && await text('over-them-name') === 'Bot B', 'tally sides carry names');
       expect(await text('over-kicker') === 'Best of 5', await text('over-kicker'));
-      const winnerIcon = await c.evaluate("document.querySelector('#over-blip use').getAttribute('href')");
-      expect(winnerIcon === (match.winner === 'player' ? '#blip-mint' : '#blip-melon'), `winner badge ${winnerIcon}`);
+      const winnerIcon = await c.evaluate("document.getElementById('over-blip').dataset.side");
+      expect(winnerIcon === match.winner, `winner badge ${winnerIcon}`);
       expect(await hidden('share-btn'), 'share only for the daily board');
       return `score=${d.score} rounds=${match.history.length}`;
     });
@@ -363,7 +363,7 @@ try {
     expect(quick.steer < 0 && quick.steer > -1, `a quick touch only nudges: ${quick.steer}`);
     const left = await holdField('left', 300);
     expect(left.state === 'aim' && left.steer === -1 && left.turn.heading < h0 - 0.2, `left half steers left ${JSON.stringify({ s: left.steer, h0, h: left.turn.heading })}`);
-    expect(left.glow.left && !left.glow.right, `the held half lights up ${JSON.stringify(left.glow)}`);
+    expect(!left.overlay, 'steering paints no gradient overlay');
     await sleep(60);
     expect((await snap(c)).steer === 0, 'letting go flies straight');
     const h1 = (await snap(c)).turn.heading;
@@ -397,9 +397,8 @@ try {
     await c.waitFor('document.body.dataset.outcome === "tap"');
     expect(await state(c) === 'resolve', 'turn resolves');
     await sleep(250);
-    const t = await c.evaluate("(() => { const r = document.getElementById('toast').getBoundingClientRect(); return { bottom: r.bottom, bg: getComputedStyle(document.getElementById('toast')).backgroundColor }; })()");
-    const fieldTop = (await toScreen(c, { x: 0, y: 100 })).y;
-    expect(t.bottom <= fieldTop + 2 && !/rgba\(.*, 0\.\d+\)/.test(t.bg), `toast sits in the top margin, opaque: ${JSON.stringify(t)} field top ${fieldTop}`);
+    const t = await c.evaluate("(() => { const r = document.getElementById('toast').getBoundingClientRect(); const a = document.getElementById('app').getBoundingClientRect(); return { off: Math.abs((r.top + r.bottom) / 2 - (a.top + a.bottom) / 2), bg: getComputedStyle(document.getElementById('toast')).backgroundColor }; })()");
+    expect(t.off < 24 && !/rgba\(.*, 0\.\d+\)/.test(t.bg), `toast sits at the centre of the screen, opaque: ${JSON.stringify(t)}`);
   });
 
   await check('BONK while the tip touches an enemy blip destroys it, with the tap guide by default', async () => {
@@ -571,17 +570,19 @@ try {
     }
   });
 
-  await check('gobblers hide while blips are planted and return for play', async () => {
+  await check('gobblers and enemy blips hide while blips are planted and return for play', async () => {
     await fresh(c, base, '?seed=8', seen);
     await startMode(c, 'ai');
     await sleep(80);
     expect((await snap(c)).world.holes.length === 0 && (await drawn()).holes === 0, 'no gobblers exist or draw while placing');
+    expect((await drawn()).bases.enemy === 0, 'enemy blips stay hidden while placing');
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('select');
     await sleep(80);
     const s = await snap(c);
     expect(s.world.holes.length > 0 && (await drawn()).holes === s.world.holes.length, 'every gobbler drawn once play starts');
+    expect((await drawn()).bases.enemy === s.world.bases.enemy.length, 'enemy blips drawn once play starts');
     for (const side of ['enemy', 'player']) {
       const guarded = s.world.bases[side].filter((b) => s.world.holes.some((h) => Math.abs(h.x - b.x) < 4)).length;
       expect(guarded >= 2, `${side} lanes guarded: ${guarded}`);
@@ -633,8 +634,8 @@ try {
     expect((await text('round-kicker')) === 'Round 1 of 3', await text('round-kicker'));
     expect(/First to 2/.test(await text('round-text')), await text('round-text'));
     await sleep(700);
-    const tally = await c.evaluate("(() => { const icon = document.querySelector('#round .tally-side svg').getBoundingClientRect(); const name = document.getElementById('round-you-name').getBoundingClientRect(); const digit = document.getElementById('round-you').getBoundingClientRect(); return { icon: icon.height, inline: Math.abs((name.top + name.bottom) / 2 - (digit.top + digit.bottom) / 2) }; })()");
-    expect(tally.icon >= 40 && tally.inline < 8, `tally icons 40px and names inline: ${JSON.stringify(tally)}`);
+    const tally = await c.evaluate("(() => { const mid = (el) => { const r = el.getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, h: r.height, w: r.width }; }; const icons = [...document.querySelectorAll('#round .tally-blip')].map(mid); const names = ['round-you-name', 'round-them-name'].map((id) => mid(document.getElementById(id))); const digits = ['round-you', 'round-them'].map((id) => mid(document.getElementById(id))); const group = (i) => (icons[i].y - icons[i].h / 2 + names[i].y + names[i].h / 2) / 2; return { icon: Math.min(...icons.map((r) => r.h)), sameSize: Math.abs(icons[0].w - icons[1].w), under: Math.max(...icons.map((r, i) => Math.abs(r.x - names[i].x))), centred: Math.max(...digits.map((d, i) => Math.abs(d.y - group(i)))), level: Math.abs(digits[0].y - digits[1].y) }; })()");
+    expect(tally.icon >= 40 && tally.sameSize < 1 && tally.under < 2 && tally.centred < 6 && tally.level < 1, `tally avatars 40px, equal, names centred under them, scores level and centred on each group: ${JSON.stringify(tally)}`);
     expect(await hidden('hud'), 'hud hidden behind the round sheet');
     await c.click('#round');
     await waitState('place');
@@ -994,6 +995,47 @@ try {
       await fresh(c, base, '?demo&speed=80&seed=2', seen);
       await c.waitFor('document.body.dataset.result', 240000);
       await audit('match win');
+    } finally {
+      await setViewport(c, { width: 390, height: 844 });
+    }
+    expect(found.length === 0, found.join('\n'));
+  });
+
+  await check('warm-up guides and pop-ups such as BONK! sit clear of the HUD, centred, at every viewport', async () => {
+    const found = [];
+    const audit = async (label, vp) => { for (const issue of await layoutIssues(c)) found.push(`${label} @${vp.width}x${vp.height}: ${issue}`); };
+    try {
+      for (const vp of VIEWPORTS) {
+        await setViewport(c, vp);
+        await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+        await c.click('#play-ai');
+        await waitState('select', 15000);
+        await c.waitFor("document.querySelector('#toast.show.note') !== null", 3000);
+        await sleep(300);
+        await audit('warm-up note over step 1', vp);
+        for (let step = 0; step < 3; step++) {
+          let bonked = false;
+          for (let attempt = 0; attempt < 3 && !bonked; attempt++) {
+            await c.waitFor('document.body.dataset.state === "select" && window.wiggleBonk.snapshot().mode === "guided"', 20000);
+            await audit(`warm-up step ${step + 1} select`, vp);
+            await pickLauncher(c);
+            await waitState('aim');
+            await sleep(150);
+            await audit(`warm-up step ${step + 1} aim`, vp);
+            if (await steerUntilTouching(c)) {
+              await bonk(c);
+              await c.waitFor("document.querySelector('#toast.show.hit') !== null", 2000);
+              await sleep(250);
+              await audit(`warm-up step ${step + 1} BONK burst`, vp);
+              bonked = true;
+            } else await c.waitFor('window.wiggleBonk.snapshot().state !== "aim"', 9000);
+          }
+          expect(bonked, `bonked in warm-up step ${step + 1} @${vp.width}x${vp.height}`);
+          await waitState('levelover', 8000);
+          await audit(`warm-up step ${step + 1} cleared`, vp);
+          if (step < 2) await c.click('#level-next');
+        }
+      }
     } finally {
       await setViewport(c, { width: 390, height: 844 });
     }
@@ -1392,7 +1434,7 @@ try {
   });
 
 
-  await check('performance: DPR capped at 2, the frame loop rests behind menus and pause, finished lines are stroked once', async () => {
+  await check('performance: DPR capped at 2, the frame loop rests behind menus and pause, the terrain is painted once per shot', async () => {
     try {
       await c.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
       await fresh(c, base, '?seed=13', seen);
@@ -1413,12 +1455,10 @@ try {
       await waitState('aim');
       await sleep(250);
       const p0 = (await drawn()).backPaints;
-      let worst = 0;
-      for (let i = 0; i < 20; i++) { worst = Math.max(worst, (await drawn()).lineSegments); await sleep(90); }
+      await sleep(1800);
       const s = await snap(c);
       const d2 = await drawn();
-      expect(s.state === 'aim' && d2.backPaints === p0, `no full repaints while the line grows (${p0} to ${d2.backPaints}, ${s.state})`);
-      expect(worst <= 24, `each frame strokes only the newest segments, worst ${worst}`);
+      expect(s.state === 'aim' && d2.backPaints === p0, `no full repaints while the comet flies (${p0} to ${d2.backPaints}, ${s.state})`);
       await c.click('#pause-btn');
       await waitState('paused');
       await sleep(300);
@@ -1594,7 +1634,7 @@ try {
     await sleep(1500);
     expect(!(await c.evaluate('window.wiggleBonk.snapshot().running')), 'the loop rests on the round scene once nothing moves');
     const ui = await c.evaluate("({ buttons: [...document.querySelectorAll('#round button')].map((b) => b.getAttribute('aria-label')), go: document.getElementById('round-go').textContent })");
-    expect(ui.buttons.length === 1 && ui.buttons[0] === 'Pause' && /Tap anywhere/.test(ui.go), JSON.stringify(ui));
+    expect(ui.buttons.length === 1 && ui.buttons[0] === 'Pause' && /^Tap for round/.test(ui.go), JSON.stringify(ui));
     await c.click('#round');
     await waitState('place');
   });
@@ -1641,18 +1681,28 @@ try {
     expect(/another tab/.test(await text('toast')), 'another tab resuming this same run steps this tab back');
   });
 
-  await check('the incremental tracer line matches a full redraw', async () => {
+  await check('the comet leaves no persistent line behind it', async () => {
     await readyFor('?seed=13', { ...seen, holeCount: 0 });
+    const pixelAt = (p) => c.evaluate(`(() => { const q = window.wiggleBonk.toScreen(${p.x}, ${p.y}); const cv = document.getElementById('game'); const r = cv.getBoundingClientRect(); const k = cv.width / r.width; return [...cv.getContext('2d').getImageData(Math.round((q.x - r.left) * k), Math.round((q.y - r.top) * k), 1, 1).data]; })()`);
     await pickLauncher(c);
     await waitState('aim');
-    await c.key('keyDown', 'ArrowLeft'); await sleep(500); await c.key('keyUp', 'ArrowLeft'); await sleep(900);
+    await c.waitFor('window.wiggleBonk.drawn().frames > 0', 2000);
+    await sleep(100);
+    const t0 = (await snap(c)).turn;
+    const spot = { x: t0.tip.x + Math.cos(t0.heading) * 80, y: t0.tip.y + Math.sin(t0.heading) * 80 };
+    let before = await pixelAt(spot);
+    for (let k = 0; k < 10 && before[3] !== 255; k++) { await sleep(30); before = await pixelAt(spot); }
+    expect(before[3] === 255, `the board is drawn before sampling: ${before}`);
+    const p0 = (await drawn()).backPaints;
+    await c.waitFor(`(() => { const t = window.wiggleBonk.snapshot().turn; return !t || Math.hypot(t.tip.x - ${spot.x}, t.tip.y - ${spot.y}) > 70 && t.travelled > 150; })()`, 6000);
+    const s = await snap(c);
+    const after = await pixelAt(spot);
+    const shift = Math.max(...[0, 1, 2].map((k) => Math.abs(after[k] - before[k])));
+    expect(s.state === 'aim', `still flying: ${s.state}`);
+    expect(shift < 40 && (await drawn()).backPaints === p0, `the path looks as it did before the comet passed (${before} then ${after}), and the terrain is not repainted`);
     await c.click('#pause-btn');
     await waitState('paused');
-    await sleep(300);
-    const d = await c.evaluate('window.wiggleBonk.lineDiff()');
-    expect(d.dashes > 50 && d.dashOff / d.dashes < 0.01 && d.off / d.total < 0.0005, `dash pixels ${d.dashes}, of which ${d.dashOff} differ from a full redraw; ${d.off} of ${d.total} pixels differ in all (edge anti-aliasing)`);
     await c.click('#quit-btn');
-    return `(${d.dashOff} of ${d.dashes} dash pixels and ${d.off} of ${d.total} pixels differ)`;
   });
 
   await check('no page errors', async () => { expect(c.errors.length === 0, c.errors.join('\n')); });
