@@ -61,7 +61,7 @@ Any Play the Bots, Play with Friend or scored Daily Board match resumes after a 
 | Shot in flight | Counts as a miss on resume. A bot turn replays exactly from the saved board and its turn seed (`turnSeed`, fixed 1/60 s bot steps). |
 | Play with Friend | Resumes at a handoff scene, so the right player holds the phone |
 | One slot | One match is saved at a time, tagged with a run id and its owner page (an id per page load, heartbeat every 1.5 s, released on page hide). A page loading while another live page owns the slot leaves it alone. A match whose heartbeat is older than 5 s resumes in the next page (`runAction`, `dailyRunAction` in `src/logic.js`). |
-| New match in a second tab | Starting a match claims the slot. The tab whose match was displaced keeps playing it, but that match is no longer saved or resumable. |
+| New match in a second tab | Starting a match claims the slot. The tab whose match was displaced keeps playing it unsaved, and it cannot be resumed. |
 | Takeover of the same run | When another page resumes the same run id, this page says "Continued in another tab" and steps back to the menu without forfeiting |
 | Leaving | Quitting to the menu drops the saved match. For a scored daily run it records a loss. |
 | Validation | A saved match missing its tally, setup, match seed or round (seed, turn side, turn count) is removed at boot (`validRun`) |

@@ -7,9 +7,8 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Working tree | Uncommitted changes on `main` on top of commit `b1d22b4` |
-| Service worker | `CACHE = 'wiggle-bonk-v12'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
-| Screenshots | `docs/screenshots/<W>x<H>/`, 34 screens per viewport, from `tests/screenshots.mjs`. They do not show the warm-up goal card or the "Shots left" HUD label yet. |
+| Service worker | `CACHE = 'wiggle-bonk-v13'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Screenshots | `docs/screenshots/<W>x<H>/`, 34 screens per viewport, from `tests/screenshots.mjs` |
 | Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
 | Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, tilt and calibration, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
 | Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
@@ -18,8 +17,8 @@
 
 | Figure | Value | Source |
 |---|---|---|
-| Unit tests | 98 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-11-29, demiurge |
-| Browser checks | 66 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-11-29, demiurge |
+| Unit tests | 98 pass, 0 fail, three consecutive runs | `node --test tests/*.test.js` via `./check.sh`, 2026-11-29, demiurge |
+| Browser checks | 66 pass, 0 fail, three consecutive runs | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-11-29, demiurge |
 | Layout | Zero layout issues on 34 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8091/ docs/screenshots`, 2026-11-29, demiurge |
 | Frame rate | See `docs/perf/RESULTS.md` | `tests/perf.mjs`, 2026-11-29, demiurge |
 | Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |

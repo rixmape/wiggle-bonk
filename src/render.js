@@ -808,6 +808,9 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     full = true;
   }
 
+  const DASH = [2, 12];
+  /** True when a round colour cap restarted at this arc length covers no dash, so dashes restroked from it are never drawn twice. */
+  const inDashGap = (arc) => { const phase = arc % (DASH[0] + DASH[1]); return phase >= 7 && phase <= 11.5; };
   const branchKey = (pts) => `${pts[0].x.toFixed(3)},${pts[0].y.toFixed(3)}`;
 
   /** Strokes points[from..] of one branch onto the back canvas, re-stroking the colour a little behind so the new ink cap never shows through. */
@@ -817,8 +820,11 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     for (let i = entry.arc.length; i < pts.length; i++) entry.arc.push(i ? entry.arc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) : 0);
     let redo = from;
     while (redo > 0 && entry.arc[from] - entry.arc[redo] < LINE_HALF * 2 + 2) redo -= 1;
+    let gap = redo;
+    while (gap > 0 && !inDashGap(entry.arc[gap])) gap -= 1;
+    if (inDashGap(entry.arc[gap])) redo = gap;
     let dash = redo;
-    while (dash > 0 && entry.arc[redo] - entry.arc[dash] < 4) dash -= 1;
+    while (dash > 0 && entry.arc[redo] - entry.arc[dash] < 4 && !inDashGap(entry.arc[redo])) dash -= 1;
     const path = (start) => {
       bctx.beginPath();
       bctx.moveTo(pts[start].x, pts[start].y);
@@ -837,7 +843,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     bctx.lineWidth = 5.5;
     bctx.stroke();
     path(dash);
-    bctx.setLineDash([2, 12]);
+    bctx.setLineDash(DASH);
     bctx.lineDashOffset = entry.arc[dash];
     bctx.strokeStyle = 'rgba(255,255,255,0.9)';
     bctx.lineWidth = 2.5;

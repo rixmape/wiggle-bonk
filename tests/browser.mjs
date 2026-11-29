@@ -371,9 +371,12 @@ try {
     expect(right.state === 'aim' && right.steer === 1 && right.turn.heading > h1 + 0.2, `right half steers right ${right.steer}`);
     await sleep(40);
     expect(await state(c) === 'aim', 'pressing the field never bonks or ends the turn');
-    await waitArmed(c);
+    await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return (s.armed && s.turn.touching < 0) || s.state !== "aim"; })()', 8000);
+    expect(await state(c) === 'aim', 'the steered line is still flying when BONK is pressed');
     await bonk(c);
-    await c.waitFor('document.body.dataset.outcome === "tap"', 3000);
+    await c.waitFor('document.body.dataset.outcome', 3000);
+    const end = await c.evaluate('({ outcome: document.body.dataset.outcome, tip: window.wiggleBonk.snapshot().turn?.tip })');
+    expect(end.outcome === 'tap', `a BONK with nothing under the tip is a miss ${JSON.stringify(end)}`);
   });
 
   await check('BONK is ignored until armed, then a BONK with nothing under the tip is a miss', async () => {

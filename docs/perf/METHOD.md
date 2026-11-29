@@ -44,16 +44,16 @@ A steady 60 fps on a mid-range Android phone. Headless desktop Chrome with softw
 
 ## Commands
 
-The baseline is commit `b1d22b4` exported with `git archive` into a scratch folder and served from there. Both trees are profiled with the same `tests/perf.mjs`.
+The baseline `b1d22b4` is exported with `git archive` into a scratch folder, served from there and profiled with the same `tests/perf.mjs`.
 
 ```sh
-python3 -m http.server 8091                      # in the tree under test
-env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf after-6x-run1
-THROTTLE=4 env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf after-4x
+python3 -m http.server 8091
+env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf 6x-run1
+THROTTLE=4 env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf 4x
 EXTRA='&dpr=3' env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf dpr3-6x-run1
 ```
 
-Each run writes `<label>-raw.json` (every frame interval plus metrics) and `<label>-summary.json` (the table). Run nothing else heavy on the machine while profiling.
+Each run writes `<label>-raw.json` (every frame interval plus metrics) and `<label>-summary.json` (the table). Start each run only when the 1-minute load average (`/proc/loadavg`) is under 2. Other work on the machine lowers fps and raises busy share.
 
 ## Budget check
 

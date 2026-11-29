@@ -1,23 +1,25 @@
 /** Minimal headless Chrome driver over the DevTools protocol for the browser test and screenshots. */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Port Chrome chose for DevTools, read from the profile once it is listening. */
+const devtoolsPort = (profile) => Number(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
+
 export async function launchChrome({ width = 390, height = 844 } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'wiggle-bonk-'));
-  const port = 9300 + Math.floor(Math.random() * 500);
   const chrome = spawn('/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, 'about:blank'],
+    '--autoplay-policy=no-user-gesture-required', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${width},${height}`, 'about:blank'],
   { stdio: ['ignore', 'ignore', 'pipe'] });
   let log = '';
   chrome.stderr.on('data', (d) => { log += d; });
   let page;
   let lastError;
   for (let i = 0; i < 150 && !page; i++) {
-    try { page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch (e) { lastError = e; await sleep(200); }
+    try { page = (await (await fetch(`http://127.0.0.1:${devtoolsPort(profile)}/json`)).json()).find((t) => t.type === 'page'); } catch (e) { lastError = e; await sleep(200); }
   }
   if (!page) throw new Error(`chrome did not start: ${lastError?.cause?.message ?? lastError}\n${log.slice(-800)}`);
   const ws = new WebSocket(page.webSocketDebuggerUrl);

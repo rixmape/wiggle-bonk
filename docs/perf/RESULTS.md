@@ -1,56 +1,62 @@
 # Performance results
 
-Method in `METHOD.md`. All runs on 2026-11-29 on demiurge (Intel Core Ultra 9 275HX, 24 threads, Fedora, Google Chrome 158.0.8127.88 headless with `--disable-gpu`), viewport 390 x 844 at device DPR 3, `tests/perf.mjs`. The baseline is commit `b1d22b4`, which rasterises at DPR 3. The working tree caps the raster DPR at 2 (`MAX_DPR`), and `?dpr=3` lifts the cap for comparison.
+Method in `METHOD.md`. Machine demiurge (Intel Core Ultra 9 275HX, 24 threads, Fedora 44, Google Chrome 158.0.8127.88 headless with `--disable-gpu`). Viewport 390 x 844 at device DPR 3. The game caps the raster DPR at 2 (`MAX_DPR`).
 
-## 6x CPU throttling, three runs each
+## Current tree, 6x CPU throttling, three runs
 
-Ranges are minimum to maximum over runs. Sources `before-6x-run{1,2,3}-summary.json` (baseline) and `after-6x-run{1,2,3}-summary.json` (working tree, raster DPR 2). Raw frame intervals are in the matching `-raw.json` files.
+Runs on 2026-11-29, each started with a 1-minute load average under 2. Ranges are minimum to maximum over runs. Sources `6x-run{1,2,3}-summary.json`, raw frame intervals in `6x-run{1,2,3}-raw.json`.
 
-| Scenario | fps b1d22b4 | fps working tree | p95 ms b1d22b4 | p95 ms working tree | Frames over 20 ms b1d22b4 | working tree | Main thread busy b1d22b4 | working tree |
-|---|---|---|---|---|---|---|---|---|
-| Menu | 19.8 to 22.3 | 60 | 50.1 to 66.7 | 16.7 to 16.8 | 100% | 0% | 98.5 to 99.0% | 3.7 to 4.4% |
-| Setup | 22.4 to 25.3 | 60 | 50.0 to 50.1 | 16.7 | 100% | 0% | 98.1 to 98.9% | 0.6 to 0.8% |
-| Choosing a launcher (bounce) | 19.3 to 20.5 | 60 | 66.6 to 66.7 | 16.7 | 100% | 0% | 98.9 to 99.3% | 52.4 to 59.2% |
-| Aim, first 1.5 s | 17.3 to 20.0 | 60 | 66.6 to 66.7 | 16.7 to 16.8 | 100% | 0% | 98.1 to 99.3% | 49.7 to 58.7% |
-| Aim, long wiggly line | 17.7 to 20.5 | 60 | 50.1 to 66.7 | 16.7 | 100% | 0% | 99.1 to 99.7% | 51.7 to 63.6% |
-| Aim, 12 moving gobblers and power-ups | 16.6 to 18.4 | 59.7 to 60 | 66.7 | 16.7 to 16.8 | 100% | 0 to 0.6% | 99.3 to 99.6% | 60.8 to 64.6% |
-| Pause over a live board | 17.9 to 19.0 | 60 | 66.7 | 16.7 | 100% | 0% | 99.1 to 99.3% | 10.2 to 14.5% |
+| Scenario | fps | p95 ms | Frames over 20 ms | Main thread busy |
+|---|---|---|---|---|
+| Menu | 60 | 16.8 | 0% | 3.8 to 5.4% |
+| Setup | 60 | 16.7 to 16.8 | 0% | 0.5 to 0.7% |
+| Choosing a launcher (bounce) | 60 | 16.7 | 0% | 47.2 to 64.4% |
+| Aim, first 1.5 s | 60 | 16.7 to 16.8 | 0% | 47.6 to 64.5% |
+| Aim, long wiggly line | 60 | 16.7 | 0% | 51.6 to 62.4% |
+| Aim, 12 moving gobblers and power-ups | 59.7 to 60 | 16.7 to 16.8 | 0 to 0.6% | 59.3 to 69.7% |
+| Pause over a live board | 60 | 16.7 to 16.8 | 0% | 12.8 to 19.3% |
 
-With no frame recorder running, the menu, setup and pause use 0 to 0.1% of the main thread in the working tree, against about 98% at `b1d22b4` (`quietBusyPct`).
+Every scenario holds 60 fps at 6x. In play at least 30% of the main thread stays idle. With no frame recorder running, the menu, setup and pause use at most 0.1% of the main thread (`quietBusyPct`).
 
-## Raster DPR 3 against 2, 6x throttling, working tree
+## Current tree, 4x CPU throttling, one run
 
-Sources `dpr3-6x-run{1,2}-summary.json` (`EXTRA='&dpr=3'`) and the three DPR 2 runs above.
+Run on 2026-11-29. Source `4x-summary.json`.
 
-| Scenario | fps at DPR 3 | fps at DPR 2 | p95 ms at DPR 3 | p95 ms at DPR 2 | Busy at DPR 3 | Busy at DPR 2 |
-|---|---|---|---|---|---|---|
-| Choosing a launcher | 54.2 to 56.2 | 60 | 33.3 | 16.7 | 97.4 to 97.6% | 52.4 to 59.2% |
-| Aim, first 1.5 s | 49.8 to 53.1 | 60 | 33.3 | 16.7 to 16.8 | 96.9 to 98.2% | 49.7 to 58.7% |
-| Aim, long wiggly line | 56.0 to 56.6 | 60 | 33.3 | 16.7 | 97.3 to 97.4% | 51.7 to 63.6% |
-| Aim, 12 moving gobblers and power-ups | 43.6 to 45.0 | 59.7 to 60 | 33.4 | 16.7 to 16.8 | 98.4% | 60.8 to 64.6% |
+| Scenario | fps | p95 ms | Main thread busy |
+|---|---|---|---|
+| Menu | 60 | 16.8 | 4.4% |
+| Setup | 60 | 16.7 | 0.7% |
+| Choosing a launcher | 60 | 16.7 | 32.2% |
+| Aim, first 1.5 s | 60 | 16.8 | 32.2% |
+| Aim, long wiggly line | 60 | 16.7 | 32.0% |
+| Aim, 12 moving gobblers and power-ups | 60 | 16.7 | 40.9% |
+| Pause over a live board | 60 | 16.7 | 10.6% |
 
-The cap stays at 2. DPR 3 misses 60 fps in every play scenario at 6x. The cost of the cap is sharpness: on a DPR 3 screen the canvas holds 44% of the native pixels, so outlines and text on the field are slightly softer than the HTML around them.
+## Raster DPR 3 against 2, 6x throttling
 
-## 4x CPU throttling, one run each
+Runs on 2026-11-29 of the tree committed as `4e30c9e`. Sources `dpr3-6x-run{1,2}-summary.json` (`EXTRA='&dpr=3'`).
 
-Sources `before-4x-summary.json` and `after-4x-summary.json`.
+| Scenario | fps at DPR 3 | p95 ms at DPR 3 | Busy at DPR 3 |
+|---|---|---|---|
+| Choosing a launcher | 54.2 to 56.2 | 33.3 | 97.4 to 97.6% |
+| Aim, first 1.5 s | 49.8 to 53.1 | 33.3 | 96.9 to 98.2% |
+| Aim, long wiggly line | 56.0 to 56.6 | 33.3 | 97.3 to 97.4% |
+| Aim, 12 moving gobblers and power-ups | 43.6 to 45.0 | 33.4 | 98.4% |
 
-| Scenario | fps b1d22b4 | fps working tree | p95 ms b1d22b4 | p95 ms working tree | Busy b1d22b4 | Busy working tree |
-|---|---|---|---|---|---|---|
-| Menu | 34.7 | 60 | 33.4 | 16.7 | 98.7% | 2.7% |
-| Choosing a launcher | 32.9 | 60 | 33.4 | 16.7 | 98.6% | 50.8% |
-| Aim, long wiggly line | 26.4 | 59.7 | 50.0 | 16.8 | 99.5% | 44.1% |
-| Aim, 12 moving gobblers and power-ups | 19.2 | 60 | 66.8 | 16.7 | 99.7% | 43.6% |
-| Pause over a live board | 28.5 | 60 | 50.0 | 16.7 | 99.3% | 9.7% |
+DPR 3 misses 60 fps in every play scenario at 6x, so the cap stays at 2. On a DPR 3 screen the canvas holds 44% of the native pixels, so field outlines and text are slightly softer than the HTML around them.
 
-## Comparison with b1d22b4
+## Baseline b1d22b4
 
-| Area | b1d22b4 | Working tree |
-|---|---|---|
-| Canvas work per frame | Full DPR 3 redraw of terrain, lines and sprites, also behind menus and Pause | Copies back only last frame's sprite boxes and new line boxes, then draws sprites. Nothing behind menus. One draw under Pause. |
-| Layers composited | One full-screen canvas | One full-screen opaque canvas |
-| Static screens | Main thread about 98% busy | Frame loop stops, 0 to 0.1% busy |
-| Play at 6x | 16.6 to 20.5 fps, every frame over 20 ms | 59.7 to 60 fps over three runs, at most one frame in 177 over 20 ms, 36% to 50% of the main thread idle |
-| Profile of the remaining cost | Native raster work (game JS about 1% of samples in a 2.5 s unthrottled profile) | Native raster and compositing of the sprites still dominate. Headless software raster overstates this against a phone GPU. |
+Runs on 2026-11-29 of commit `b1d22b4`, which redraws everything at DPR 3 every frame, also behind menus. Sources `before-6x-run{1,2,3}-summary.json` and `before-4x-summary.json`.
+
+| Scenario | fps at 6x | Busy at 6x | fps at 4x |
+|---|---|---|---|
+| Menu | 19.8 to 22.3 | 98.5 to 99.0% | 34.7 |
+| Setup | 22.4 to 25.3 | 98.1 to 98.9% | |
+| Choosing a launcher | 19.3 to 20.5 | 98.9 to 99.3% | 32.9 |
+| Aim, first 1.5 s | 17.3 to 20.0 | 98.1 to 99.3% | |
+| Aim, long wiggly line | 17.7 to 20.5 | 99.1 to 99.7% | 26.4 |
+| Aim, 12 moving gobblers and power-ups | 16.6 to 18.4 | 99.3 to 99.6% | 19.2 |
+| Pause over a live board | 17.9 to 19.0 | 99.1 to 99.3% | 28.5 |
 
 Some aim recordings end in `resolve` or `ai` when the wiggling line reaches an edge or a gobbler inside the window. Board, seed and input are identical in every run.
