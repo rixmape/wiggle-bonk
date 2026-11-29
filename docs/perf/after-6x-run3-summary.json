@@ -1,0 +1,99 @@
+{
+  "notes": "quietBusyPct is main-thread task time over 1.5 s with no frame recorder running. Aim scenarios hold alternate arrow keys every 350 ms.",
+  "extraQuery": "",
+  "label": "after-6x-run3",
+  "date": "2026-11-29T02:59:50.210Z",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "dpr": 3,
+  "throttle": 6,
+  "seconds": 4,
+  "scenarios": [
+    {
+      "scenario": "menu",
+      "endState": "menu",
+      "frames": 237,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 4.4,
+      "quietBusyPct": 0.1
+    },
+    {
+      "scenario": "setup",
+      "endState": "setup",
+      "frames": 238,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 0.8,
+      "quietBusyPct": 0
+    },
+    {
+      "scenario": "select-bounce",
+      "endState": "select",
+      "frames": 238,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 56.4,
+      "quietBusyPct": 51.3
+    },
+    {
+      "scenario": "aim-early",
+      "endState": "aim",
+      "frames": 87,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 58.7,
+      "quietBusyPct": null
+    },
+    {
+      "scenario": "aim-long-line",
+      "endState": "aim",
+      "frames": 177,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 63.6,
+      "quietBusyPct": null
+    },
+    {
+      "scenario": "aim-moving-gobblers-powerups",
+      "endState": "ai",
+      "frames": 177,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 60.8,
+      "quietBusyPct": null
+    },
+    {
+      "scenario": "pause-over-board",
+      "endState": "paused",
+      "frames": 238,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.7,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 10.2,
+      "quietBusyPct": 0.1
+    }
+  ]
+}

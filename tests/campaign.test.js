@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVELS, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
+import { LEVELS, GUIDED, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
 import { OUTFITS, outfitById, clampStats, recordWin } from '../src/wardrobe.js';
 import { ZONES, W, POWER, wouldReach, validatePlacement, POWER_KINDS, THEMES, startTurn, stepTrace, perfectSteer, tapTargets, searchReach } from '../src/logic.js';
 import { effectiveSetup, setupOption, outfitOption } from '../src/rules.js';
@@ -104,4 +104,21 @@ test('power-up puzzles need their mechanic: an exhaustive steering search fails 
   assert.equal(tapTargets(turn).length, 2, 'one forked shot reaches both blips');
   const spent = { ...w, powers: [] };
   assert.deepEqual(restockLevel(spent, fork).powers, fork.powers, 'power-ups come back for the next shot');
+});
+
+test('the guided warm-up is three short reachable boards that teach launch, steering and the edge rule', () => {
+  assert.equal(GUIDED.length, 3);
+  for (const [i, l] of GUIDED.entries()) {
+    const w = levelWorld(l);
+    assert.equal(l.id, i);
+    assert.equal(l.enemy.length, 1, 'one blip per step');
+    assert.ok(l.shots >= l.par + 3, 'room for mistakes');
+    assert.ok(!/[—;]/.test(l.hint) && !/\w: /.test(l.hint), `${l.name} hint has no em dash, semicolon or colon`);
+    assert.ok(w.bases.player.some((_, b) => wouldReach(w, 'player', b, 0) || searchReach(w, 'player', b, 0, { step: 0.25, grid: 8 })), `${l.name} is reachable`);
+  }
+  assert.equal(wouldReach(levelWorld(GUIDED[0]), 'player', 0, 0), true, 'step 1 needs no steering');
+  assert.ok(GUIDED[1].holes.length > 0 && /Hold the left or right half/.test(GUIDED[1].hint), 'step 2 teaches steering round a gobbler');
+  assert.match(GUIDED[2].hint, /tip of your line crosses the edge of the field, the shot is lost/);
+  for (const l of GUIDED) assert.ok(l.goal.length === 2 && l.goal.every((g) => g.length > 10), `${l.name} has a goal for launching and for the shot`);
+  assert.match(GUIDED[0].goal[1], /BONK/, 'step 1 teaches the BONK button by name');
 });

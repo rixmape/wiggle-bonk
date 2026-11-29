@@ -1,7 +1,7 @@
 {
   "name": "Wiggle Bonk",
   "short_name": "Wiggle Bonk",
-  "description": "Tilt a wiggly line past toothy gobblers. Tap to bonk googly blips. Best of five!",
+  "description": "Steer a wiggly line past toothy gobblers and bonk googly blips. Play the bots, a friend, the Daily Board or puzzles.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

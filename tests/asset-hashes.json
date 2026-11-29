@@ -1,18 +1,18 @@
 {
-  "cache": "wiggle-bonk-v9",
+  "cache": "wiggle-bonk-v12",
   "files": {
-    "index.html": "94ff4bbd9f1873014edc29ac0c48b4acb197a1d980a9b9424e54258c09f92813",
-    "src/main.js": "4ad5877caff8d7755c19165bd3273809e09128af0667a15ddcb163bc055bf46c",
-    "src/logic.js": "27571a0e84976740564609ed2af71b2ed2a6a08b7f83445ffa64c692ea445cf1",
-    "src/render.js": "1d5699ff1e6956344976bc6e832104f813779473f4ca146eafebc9a649d4194e",
-    "src/audio.js": "6ace2470a927109c5ead5b0404d2024c77ae39a237f1519c82484cfe1ab4dfee",
+    "index.html": "8b0d6532064f490aeef761eb210f09aaf4fec4137b93c9aebfb2d1a566342fbe",
+    "src/main.js": "544e4dc587631797740fbd7f4a2b2e09bd3f92536b556cb20d9c5a9c918cc15a",
+    "src/logic.js": "e84a485a5600a47b4a6a72183c51839f8e5edb17a9ddcf32636784416398024e",
+    "src/render.js": "904a1c450ce1fed1f6bbd79a5e67c5cfaddb99d9da457164cd2028a05a956f2c",
+    "src/audio.js": "a8bc52cf764340a62e0ce082b9f369a8f41660173b8ea41dc58a56d7214ee8b2",
     "src/tilt.js": "e71c30bc9956719bdf3380589655a9d3ec4f121f79277de04831aa81c0e3e3cf",
-    "src/terrain.js": "6936f14c719bc89dbb96dccf349d1cf837f9d8a0268f06d03936b9766dbf134f",
-    "src/rules.js": "38509224d4b294b324140953671d020bbc8a5e0f43b4e8f19535336236ec4681",
-    "src/campaign.js": "33b8c7a92ff84b6a452156c0f1193c6876d87663499940a6ff55edda6c219583",
+    "src/terrain.js": "f15314b5c86ff16d26b4a9ddedc6da10b564dc62e790876eb93c69a2e419dc0f",
+    "src/rules.js": "7ddfe1135080445ef87d480960798523a500532a5b0630b595bf50d3067f5cf3",
+    "src/campaign.js": "c778fb3cceb3798be0bcf29464880ee293cb8139b273909cb375652d4d662ebd",
     "src/wardrobe.js": "21c3b32c43785e185f4ffb3f2a6d8f6c76c90924673c29a3d2d487735c8826bd",
-    "src/styles.css": "632f3238a3d28311187f614aae50ce0fb10424b53c841ab9eae39dfe68a9a764",
-    "manifest.webmanifest": "679240931fedd3135d7bc743ba3079f09c01533d98d7da263b0dfaece2474b0e",
+    "src/styles.css": "23bd55773e7da0f2cae8d5b9353a4a6f68499dfcaf943cbff3fa0fabf18f2387",
+    "manifest.webmanifest": "c64ad9de2cdc47c0a1cc6e30b16ccbd922d96209544c55dc7b86e19f8a0d9bf3",
     "icon.svg": "83c05bd71cc94963d38eb5d6af50ba55b1bf7efb466ae60e530119b93a0d95ac"
   }
 }

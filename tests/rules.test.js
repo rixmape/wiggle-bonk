@@ -6,12 +6,13 @@ import {
   applyNeeds, dailySetup, effectiveSetup, powerKindsFor, boardFor, surpriseSetup, outfitOption, levelOption, backTarget,
 } from '../src/rules.js';
 import { DIFFICULTIES, THEMES, POWER_KINDS, createWorld, placeGobblers, stockPowers, withBases, randomBases, rng, playAiTurn, clampSettings } from '../src/logic.js';
-import { LEVELS, levelSetup } from '../src/campaign.js';
+import { LEVELS, GUIDED, levelSetup } from '../src/campaign.js';
+import { PRESETS, PRESET_NAMES, PRESET_NOTES, PRESET_CHOICES, presetOf, draftFor, migrateSetups } from '../src/rules.js';
 import { OUTFITS } from '../src/wardrobe.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const DAY = new Date(Date.UTC(2026, 10, 28, 9));
-const fixedFor = (mode, i = 0) => (mode === 'daily' ? dailySetup(DAY) : mode === 'campaign' ? levelSetup(LEVELS[i % LEVELS.length]) : null);
+const fixedFor = (mode, i = 0) => (mode === 'daily' ? dailySetup(DAY) : mode === 'campaign' ? levelSetup(LEVELS[i % LEVELS.length]) : mode === 'guided' ? levelSetup(GUIDED[i % GUIDED.length]) : null);
 const OFFABLE = ['gobblerMove', 'powerUps', ...POWER_KINDS];
 
 function* combos() {
@@ -53,7 +54,7 @@ test('exhaustive mode x setup combinations never offer or apply an unavailable o
       }
       if (mode === 'pvp') assert.ok(!setupOption('difficulty', mode, draft).offered, 'no bot brains with two humans');
       if (BOT_MODES.has(mode) && mode === 'ai') assert.ok(offered.includes('difficulty'));
-      if (['daily', 'campaign', 'demo'].includes(mode)) {
+      if (['daily', 'campaign', 'guided', 'demo'].includes(mode)) {
         assert.deepEqual(offered, [], `${mode} locks its setup`);
         assert.deepEqual(eff, effectiveSetup(mode, DEFAULT_SETUP, fixed), `${mode} ignores the personal draft`);
         assert.equal(setupAction('surprise', mode).enabled, false);
@@ -168,4 +169,40 @@ test('Back always leads somewhere sensible: screens go where they came from, pla
   assert.equal(backTarget('over', { mode: 'ai' }), 'menu', 'the match sheet Back matches its Menu button');
   assert.equal(backTarget('levelover', { mode: 'campaign' }), 'campaign');
   assert.throws(() => backTarget('nowhere'));
+});
+
+test('presets: Easy, Medium and Hard are distinct, legal and recognised, and theme never breaks a preset', () => {
+  assert.deepEqual(PRESET_NAMES, ['easy', 'medium', 'hard']);
+  for (const name of PRESET_NAMES) {
+    const draft = draftFor({ preset: name, custom: DEFAULT_SETUP, theme: 'ice' });
+    const eff = effectiveSetup('ai', draft);
+    for (const k of powerKindsFor(eff)) assert.equal(SETUP_RULES[k].needs(eff), null, `${name} never drops an unavailable ${k}`);
+    assert.equal(presetOf(draft, 'ai'), name);
+    assert.equal(draft.theme, 'ice');
+    assert.ok(PRESET_NOTES[name].length > 10 && !/[—;]/.test(PRESET_NOTES[name]));
+  }
+  assert.equal(presetOf(DEFAULT_SETUP, 'ai'), 'medium', 'the old default is Medium');
+  assert.equal(presetOf({ ...PRESETS.hard, difficulty: 'easy' }, 'ai'), 'custom');
+  assert.equal(presetOf({ ...PRESETS.hard, difficulty: 'easy' }, 'pvp'), 'hard', 'bot brains do not count with two humans');
+  const pull = (name) => effectiveSetup('ai', draftFor({ preset: name, custom: DEFAULT_SETUP, theme: 'meadow' }));
+  assert.ok(pull('easy').holeCount < pull('medium').holeCount && pull('medium').holeCount < pull('hard').holeCount);
+  assert.ok(pull('easy').baseSize > pull('hard').baseSize);
+});
+
+test('stored setups migrate safely from the v1 per-mode drafts and from junk', () => {
+  const v1 = { ai: { ...DEFAULT_SETUP, difficulty: 'hard', holeCount: 3, theme: 'windy' }, pvp: { ...DEFAULT_SETUP } };
+  const m = migrateSetups(null, v1);
+  assert.equal(m.version, 2);
+  assert.equal(m.ai.preset, 'custom', 'a hand-tuned v1 setup stays exactly as it was');
+  assert.deepEqual(draftFor(m.ai), clampSetup(v1.ai));
+  assert.equal(m.pvp.preset, 'medium', 'an untouched v1 setup becomes Medium');
+  assert.deepEqual(migrateSetups(m, { ai: { holeCount: 1 } }), m, 'an existing v2 store wins over v1');
+  for (const junk of [undefined, 'x', 7, { version: 2, ai: 'nope', pvp: { preset: 'mega' } }, { ai: null }]) {
+    const out = migrateSetups(junk, junk);
+    for (const mode of ['ai', 'pvp']) {
+      assert.ok(PRESET_CHOICES.includes(out[mode].preset));
+      assert.deepEqual(draftFor(out[mode]), clampSetup(draftFor(out[mode])));
+    }
+  }
+  assert.equal(migrateSetups(null, null, { difficulty: 'hard', holeCount: 3 }).ai.custom.holeCount, 3, 'legacy settings still seed the bot setup');
 });

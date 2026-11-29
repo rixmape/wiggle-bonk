@@ -2,56 +2,54 @@
 
 | Item | State |
 |---|---|
-| Name | Wiggle Bonk, slug `wiggle-bonk` (see Rename) |
+| Name and slug | Wiggle Bonk, `wiggle-bonk` |
 | Live | https://rixmape.github.io/wiggle-bonk/ |
 | Repo | https://github.com/rixmape/wiggle-bonk |
-| Build | Setup screen per mode with a central rules table (`src/rules.js`). Half-field steering with a dedicated BONK button, optional Tilt to steer. Back on every view, Escape and history back gesture. Best of 3, 5 or 7. Board themes Meadow, Ice, Windy. Moving gobblers. Power-ups shield, split, freeze. 12-puzzle solo trail with stars. Wardrobe of unlockable outfits. Play with Friend. Daily Board with a fixed daily setup. "Sticker Arcade" design (`DESIGN.md`). |
-| Checks | See Verification |
-| Layout | See Verification |
-| Screenshots | `docs/screenshots/<W>x<H>/`, 31 screens per viewport, from `tests/screenshots.mjs` |
-| Service worker | `CACHE = 'wiggle-bonk-v9'` in `sw.js`. Bump it whenever a precached file changes, then run `npm run hashes`. The unit tests enforce this. Offline boot is verified in headless Chrome. Install on a real device is not verified. |
-| Untested | Real-device half-field multi-touch feel and steering ramp, two real browser tabs sharing a daily run (simulated with a foreign heartbeat in headless Chrome), tilt and calibration on Android and iOS, the Android back gesture inside an installed PWA (history back is verified in headless Chrome), haptics, audio on iOS silent mode, `screen.orientation.lock` on installed Android PWAs |
-| Next | Playtest BONK button reach on large phones, ice grip (`ICE.grip`), wind speed (`WIND.speed`), moving gobbler speeds (`MOVES`), puzzle pars (`LEVELS`) and unlock thresholds (`OUTFITS`) |
+| Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
+| Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
+| Working tree | Uncommitted changes on `main` on top of commit `b1d22b4` |
+| Service worker | `CACHE = 'wiggle-bonk-v12'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Screenshots | `docs/screenshots/<W>x<H>/`, 34 screens per viewport, from `tests/screenshots.mjs`. They do not show the warm-up goal card or the "Shots left" HUD label yet. |
+| Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
+| Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, tilt and calibration, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
+| Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
 
 ## Verification
 
 | Figure | Value | Source |
 |---|---|---|
-| Unit tests | 85 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-11-29, demiurge |
-| Browser checks | 53 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-11-29, demiurge |
-| Rules enumeration | 77,760 mode x setup combinations (5 modes x 15,552 drafts), 365 of them generated as boards, 219 of those played by the AI | `tests/rules.test.js`, 2026-11-29, demiurge |
-| Layout | Zero layout issues on 31 screens at each of 360x640, 390x844, 430x932 and 1280x800. The browser check "no overlaps" audits 21 states at all four viewports plus aiming with moving gobblers and power-ups. | `tests/screenshots.mjs`, 2026-11-29, demiurge |
-| AI rates per turn | hit / gobbled: easy 0.29 / 0.32, medium 0.47 / 0.18, hard 0.73 / 0.07 (400 seeded turns each, default board). Hard beats medium beats easy on every theme x {still, fast} (100 turns each). | `tests/logic.test.js`, `tests/mechanics.test.js` |
-| Straight-launch touch rate | Pre-placement guards: 0.138 over 1200 unsteered launches (300 seeds, default board, `tests/logic.test.js`). Planted guards, every theme x gobbler speed x side: under 0.10 (test bound) (150 seeds each, `tests/mechanics.test.js`). | `tests/logic.test.js`, `tests/mechanics.test.js` |
-| Pacing | Medium-bot median turns per round, 41 seeds per theme x gobbler speed: at most 25 (test bound). Seeds 1 to 61 gave medians from 15 to 24 (2026-11-29, demiurge). | `tests/mechanics.test.js` |
-| Guard balance | Player share of guards 0.50 over 400 seeds at 3 gobblers, test bound 0.45 to 0.55 | `tests/mechanics.test.js` |
+| Unit tests | 98 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-11-29, demiurge |
+| Browser checks | 66 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-11-29, demiurge |
+| Layout | Zero layout issues on 34 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8091/ docs/screenshots`, 2026-11-29, demiurge |
+| Frame rate | See `docs/perf/RESULTS.md` | `tests/perf.mjs`, 2026-11-29, demiurge |
+| Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |
+| AI hit and gobble rates per turn | Easy 0.29 and 0.32, Medium 0.47 and 0.18, Hard 0.73 and 0.07 (400 seeded turns each, default board) | `tests/logic.test.js`, `tests/mechanics.test.js` |
+| Colour-blind look | Teams at least 60 ΔE apart, gobbler rim at least 25 ΔE from both teams, home meadows at least 20 ΔE apart, under protan, deutan and tritan simulation (Machado 2009) | `tests/contrast.test.js` |
+
+Run chosen browser checks with `ONLY='part of a name|another' env -u TMPDIR node tests/browser.mjs http://localhost:8080/`.
 
 ## Storage keys
 
-| Key | Holds |
+Every key, what it holds and how it migrates is listed once, in `docs/RULES.md` under Storage.
+
+## Source layout
+
+| Path | Role |
 |---|---|
-| `wiggle-bonk.settings.v1` | Device settings: tilt, tap guide, sound, buzz, sensitivity, neutral lean, outfit |
-| `wiggle-bonk.setup.v1` | Last setup per mode (`ai`, `pvp`) |
-| `wiggle-bonk.daily.v1` | Scored daily attempt per UTC date |
-| `wiggle-bonk.dailyrun.v1` | The scored daily run in progress, its owner session and heartbeat, for resume |
-| `wiggle-bonk.campaign.v1` | Best stars per puzzle |
-| `wiggle-bonk.stats.v1` | Match wins against the bots |
-| `tracer.settings.v2` | Legacy settings, read only when the new key is empty |
-
-## Rename
-
-| Item | Value |
-|---|---|
-| Old slug | `tracer` |
-| New name | Wiggle Bonk |
-| New slug | `wiggle-bonk` |
-| Live URL | https://rixmape.github.io/wiggle-bonk/ |
-| In code | Title, manifest, icon `<title>`, logo, canvas label, `package.json` name, `window.wiggleBonk` test hook, storage keys above, cache `wiggle-bonk-v9` |
-| Base path | Every page, manifest, icon and service worker path is relative (`./`), checked by `tests/features.test.js`, so the site works under `/wiggle-bonk/` unchanged |
-| Local directory | `~/code/wiggle-bonk` |
-
-## Old /tracer/ installs
-
-`tracer-stub/` holds the files that retire the old site. Both share the `rixmape.github.io` origin with `/wiggle-bonk/`, so they touch only old state. `index.html` unregisters only registrations whose scope ends in `/tracer/`, deletes only `tracer-*` caches, then redirects to `../wiggle-bonk/`. `sw.js` replaces the old `tracer-v3` worker on its next update check, deletes `tracer-*` caches, unregisters itself and sends open windows to `../wiggle-bonk/`. A browser check serves both paths from one origin and confirms `/wiggle-bonk/` still boots offline afterwards.
-
-The stub is deployed from the separate repo https://github.com/rixmape/tracer to https://rixmape.github.io/tracer/.
+| `src/logic.js` | Pure, seeded rules. Clamping, world generation, placement, tracer physics, power-ups, tap rule, AI, matches, daily seed, saved-match validation and resume decisions, near-gobbler test, share grid. |
+| `src/rules.js` | Dependency table. Setup options and needs, presets and setup migration, effective setups, daily setup, Surprise me, tilt settings, unlocks, Back rules. |
+| `src/campaign.js` | Puzzles, the guided warm-up, stars and progress |
+| `src/wardrobe.js` | Outfits and win stats |
+| `src/terrain.js` | Pure, seeded scenery and terrain colours, including the colour-blind meadow tints |
+| `src/main.js` | Browser shell. Screens, Back and history, input, storage, setup, match, warm-up and puzzle flow, resume, frame loop. `?dpr=N` overrides the pixel-ratio cap for profiling. |
+| `src/render.js` | Single-canvas renderer with an offscreen back layer, dirty-box restores and cached sprites |
+| `src/audio.js` | WebAudio effects and vibration |
+| `src/tilt.js` | Pure tilt maths |
+| `src/styles.css` | Tokens and screen styles |
+| `tests/*.test.js` | Unit tests |
+| `tests/browser.mjs` | Headless Chrome flows, including a deterministic performance check |
+| `tests/perf.mjs` | Frame-time profiler with an optional budget |
+| `tests/cdp.mjs`, `tests/flows.mjs` | CDP driver, shared flows, layout auditor |
+| `tests/screenshots.mjs` | Key-screen captures at four viewports |
+| `sw.js` | Service worker. Precaches page files and web fonts, serves them cache-first from the current version, deletes only other `wiggle-bonk-*` caches. `tests/asset-hashes.json` holds a SHA-256 per precached file. |
+| `tracer-stub/` | Files served at https://rixmape.github.io/tracer/ from https://github.com/rixmape/tracer. Its page unregisters only `/tracer/` service workers, deletes only `tracer-*` caches and redirects to `../wiggle-bonk/`. Its worker does the same for installed copies and unregisters itself. |

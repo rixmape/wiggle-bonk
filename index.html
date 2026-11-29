@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#6c3cf0">
-<meta name="description" content="Wiggle Bonk: steer a wiggly line past toothy gobblers and bonk googly blips. Play the bots, a friend or puzzles.">
+<meta name="description" content="Steer a wiggly line past toothy gobblers and bonk googly blips. Play the bots, a friend, the Daily Board or puzzles.">
 <title>Wiggle Bonk</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -18,7 +18,7 @@
   <defs>
     <symbol id="blip-mint" viewBox="-30 -46 60 76">
       <path d="M0-23 Q-14-40-16-27 Q-7-25 0-23Z M0-23 Q14-40 16-27 Q7-25 0-23Z" fill="#7be27b" stroke="#22114d" stroke-width="2.5" stroke-linejoin="round"/>
-      <circle class="body-round" r="24" fill="#1fd6a8" stroke="#22114d" stroke-width="3"/>
+      <circle class="body-round" r="24" style="fill: var(--team-you)" stroke="#22114d" stroke-width="3"/>
       <circle cx="-13" cy="10" r="2" fill="#fff" opacity=".6"/><circle cx="13" cy="10" r="2" fill="#fff" opacity=".6"/><circle cx="0" cy="17" r="2" fill="#fff" opacity=".6"/>
       <ellipse cx="-10" cy="-11" rx="6" ry="3.4" transform="rotate(-34 -10 -11)" fill="#fff" opacity=".55"/>
       <circle cx="-8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="-8" cy="0" r="3.3" fill="#22114d"/>
@@ -27,7 +27,7 @@
     </symbol>
     <symbol id="blip-melon" viewBox="-30 -46 60 76">
       <path d="M0-22 L5-35" stroke="#22114d" stroke-width="2.5"/><circle cx="5" cy="-36" r="4" fill="#ffd23f" stroke="#22114d" stroke-width="2.5"/>
-      <rect class="body-square" x="-22" y="-22" width="44" height="44" rx="10" fill="#ff5d7d" stroke="#22114d" stroke-width="3"/>
+      <rect class="body-square" x="-22" y="-22" width="44" height="44" rx="10" style="fill: var(--team-foe)" stroke="#22114d" stroke-width="3"/>
       <rect x="-17" y="5" width="4.4" height="10" rx="2.2" fill="#22114d" opacity=".22"/><rect x="12.6" y="5" width="4.4" height="10" rx="2.2" fill="#22114d" opacity=".22"/>
       <ellipse cx="-10" cy="-11" rx="6" ry="3.4" transform="rotate(-34 -10 -11)" fill="#fff" opacity=".55"/>
       <circle cx="-8" cy="-2" r="6.3" fill="#fff" stroke="#22114d" stroke-width="2"/><circle cx="-8" cy="-4" r="3.3" fill="#22114d"/>
@@ -35,10 +35,13 @@
       <path d="M-4 7 Q0 11 4 7" fill="none" stroke="#22114d" stroke-width="2.4" stroke-linecap="round"/>
     </symbol>
     <symbol id="gobbler" viewBox="-20 -20 40 40">
-      <circle r="18" fill="#6c3cf0"/><circle r="15" fill="#22114d"/>
+      <circle r="18" style="fill: var(--gobbler-rim)"/><circle r="15" fill="#22114d"/>
       <path d="M-9-12 L-6-7 L-3-14Z M-2-15 L1-9 L4-15Z M5-14 L7-8 L10-12Z" fill="#fff6e3"/>
       <circle cx="-5" cy="3" r="2" fill="#ffd23f"/><circle cx="5" cy="3" r="2" fill="#ffd23f"/>
     </symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4 L7 12 L15 20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4.5" width="4.6" height="15" rx="1.6" fill="currentColor"/><rect x="13.9" y="4.5" width="4.6" height="15" rx="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5 L12 4 L20.5 11.5 M6.5 9.5 V20 H10 V14.5 H14 V20 H17.5 V9.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="finger" viewBox="0 0 40 50">
       <path d="M14 6 a5 5 0 0 1 10 0 v16 l8 2 a6 6 0 0 1 4 7 l-3 13 a8 8 0 0 1-8 6 h-9 a8 8 0 0 1-7-4 l-7-12 a4 4 0 0 1 6-5 l6 6Z" fill="#fff6e3" stroke="#22114d" stroke-width="3" stroke-linejoin="round"/>
     </symbol>
@@ -53,11 +56,12 @@
 
 <header class="hud" id="hud" hidden>
   <div class="score score-them"><span class="dot dot-melon"></span><span class="score-name"><span id="score-them-name">Bots</span><span class="pips" id="pips-them"></span></span><b id="score-them">4</b></div>
-  <button class="icon-btn" id="pause-btn" aria-label="Pause">II</button>
+  <button class="icon-btn" id="pause-btn" aria-label="Pause" title="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
   <div class="score score-you"><b id="score-you">4</b><span class="score-name"><span id="score-you-name">You</span><span class="pips" id="pips-you"></span></span><span class="dot dot-mint"></span></div>
 </header>
 
-<div class="placehint" id="placehint" hidden><button class="icon-btn back-mini" id="place-back" aria-label="Back">◀</button><p id="place-text">Tap your meadow to plant blips</p></div>
+<div class="goal" id="goal" aria-live="polite" hidden><b id="goal-step">Step 1 of 3</b><span id="goal-text"></span></div>
+<div class="placehint" id="placehint" hidden><button class="icon-btn back-mini" id="place-back" aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><p id="place-text">Tap your meadow to plant blips</p></div>
 
 <footer class="prompt" id="prompt" hidden>
   <div class="tiltmeter" id="tiltmeter" hidden><span id="tiltknob"></span></div>
@@ -95,12 +99,12 @@
       <button class="btn btn-ghost" id="open-tutorial">How to play</button>
       <button class="btn btn-ghost" id="open-settings">Settings</button>
     </div>
-    <p class="hint">On a keyboard: ← → steer, Space bonks.</p>
+    <p class="hint">On a keyboard, ← → steer and Space bonks.</p>
   </div>
 </section>
 
 <section class="screen screen-tutorial" id="tutorial" hidden>
-  <div class="tut-top"><button class="btn btn-small btn-ghost back-btn" id="tut-back" data-back aria-label="Back">◀ Menu</button><span class="tut-count" id="tut-count">1 / 6</span><span class="tut-spacer"></span></div>
+  <div class="tut-top"><button class="btn btn-ghost btn-icon back-btn" id="tut-back" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><span class="tut-count" id="tut-count">1 / 6</span><span class="tut-spacer"></span></div>
   <div class="carousel" id="carousel">
     <article class="card tut-card">
       <svg class="art art-place" viewBox="0 0 300 200" aria-hidden="true">
@@ -163,7 +167,7 @@
         <text x="230" y="160" text-anchor="middle" class="art-small">Freeze</text>
       </svg>
       <h2>Grab power-ups</h2>
-      <p>Fly through a bubble to grab it. <b>Shield</b>: survive one gobbler. <b>Split</b>: your line forks in two. <b>Freeze</b>: wandering gobblers stop.</p>
+      <p>Fly through a bubble to grab it. A <b>Shield</b> survives one gobbler. A <b>Split</b> forks your line in two. A <b>Freeze</b> stops wandering gobblers. Each one lasts for the rest of that shot.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-avoid" viewBox="0 0 300 200" aria-hidden="true">
@@ -172,10 +176,10 @@
         <use class="chomp" href="#gobbler" x="110" y="40" width="80" height="80"/>
         <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#22114d" stroke-width="9" stroke-linecap="round"/>
         <path class="doom" d="M150 190 C150 160 150 140 150 112" fill="none" stroke="#1fd6a8" stroke-width="4" stroke-linecap="round"/>
-        <g clip-path="url(#avoid-clip)"><rect x="10" y="10" width="14" height="180" fill="#22114d"/><rect x="276" y="10" width="14" height="180" fill="#22114d"/></g>
+        <g clip-path="url(#avoid-clip)" opacity=".4"><rect x="10" y="10" width="6" height="180" fill="#22114d"/><rect x="284" y="10" width="6" height="180" fill="#22114d"/></g>
       </svg>
       <h2>Dodge gobblers and edges</h2>
-      <p>Toothy gobblers pop up in the bog once everyone has planted. They eat lines, and so do the screen edges. Bonk every enemy blip to win a round!</p>
+      <p>Toothy gobblers pop up in the bog once everyone has planted, and they eat lines. If the tip of your line crosses the edge of the field, the shot is lost. Bonk every enemy blip to win a round!</p>
     </article>
   </div>
   <div class="dots" id="dots"></div>
@@ -186,17 +190,19 @@
 </section>
 
 <section class="screen screen-settings screen-scroll" id="settings" hidden>
-  <div class="screen-head"><button class="btn btn-small btn-ghost back-btn" data-back aria-label="Back">◀ Back</button><h2 class="screen-title">Settings</h2><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 class="screen-title">Settings</h2><span class="head-spacer"></span></div>
   <form class="card settings-card" id="settings-form" autocomplete="off">
     <div class="toggles">
       <label class="toggle toggle-wide"><input type="checkbox" name="tiltSteer"><span class="switch"></span><span class="toggle-text">Tilt to steer</span></label>
       <label class="toggle toggle-wide"><input type="checkbox" name="tapGuide"><span class="switch"></span><span class="toggle-text">Show tap guide</span></label>
       <label class="toggle"><input type="checkbox" name="sound"><span class="switch"></span><span class="toggle-text">Sound</span></label>
       <label class="toggle"><input type="checkbox" name="vibration"><span class="switch"></span><span class="toggle-text">Buzz</span></label>
+      <label class="toggle toggle-wide"><input type="checkbox" name="reduceMotion"><span class="switch"></span><span class="toggle-text">Reduce motion</span></label>
+      <label class="toggle toggle-wide"><input type="checkbox" name="palette"><span class="switch"></span><span class="toggle-text">Colour-blind colours</span></label>
     </div>
     <label class="field" data-setting="tiltSensitivity"><span>Tilt sensitivity <output id="out-tiltSensitivity"></output></span><input type="range" name="tiltSensitivity"></label>
     <p class="why" data-why-setting="tiltSensitivity" hidden></p>
-    <p class="field-note">Steering is always on: hold the left or right half of the field.</p>
+    <p class="field-note">Touch steering always works. Hold the left or right half of the field.</p>
   </form>
   <div class="settings-actions">
     <button class="btn btn-ghost" id="open-calibrate">Calibrate</button>
@@ -206,7 +212,7 @@
 </section>
 
 <section class="screen screen-calibrate" id="calibrate" hidden>
-  <div class="screen-head"><button class="btn btn-small btn-ghost back-btn" data-back aria-label="Back">◀ Back</button><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><span class="head-spacer"></span></div>
   <svg class="calib-phone" viewBox="0 0 120 150" aria-hidden="true">
     <g class="calib-rock"><rect x="25" y="8" width="70" height="134" rx="14" fill="#fff6e3" stroke="#22114d" stroke-width="4"/>
       <use href="#blip-mint" x="40" y="70" width="40" height="50"/><circle cx="60" cy="30" r="8" fill="#ffd23f" stroke="#22114d" stroke-width="3"/></g>
@@ -223,50 +229,67 @@
 </section>
 
 <section class="screen screen-setup screen-scroll" id="setup" hidden>
-  <div class="screen-head"><button class="btn btn-small btn-ghost back-btn" data-back aria-label="Back">◀ Back</button><h2 class="screen-title" id="setup-title">Game setup</h2><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 class="screen-title" id="setup-title">Game setup</h2><span class="head-spacer"></span></div>
   <p class="lock-note" id="setup-lock" hidden></p>
   <dl class="card summary-card" id="daily-summary" hidden></dl>
   <form class="card settings-card setup-card" id="setup-form" autocomplete="off">
-    <fieldset class="field segmented" data-opt="difficulty"><legend>Bot brains</legend><div class="seg">
-      <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
-      <label><input type="radio" name="difficulty" value="medium"><span>Medium</span></label>
-      <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
-    </div></fieldset>
+    <fieldset class="field segmented" data-preset><legend>How tough?</legend><div class="seg seg-4">
+      <label><input type="radio" name="preset" value="easy"><span>Easy</span></label>
+      <label><input type="radio" name="preset" value="medium"><span>Medium</span></label>
+      <label><input type="radio" name="preset" value="hard"><span>Hard</span></label>
+      <label><input type="radio" name="preset" value="custom"><span>Custom</span></label>
+    </div><p class="opt-note" id="preset-note"></p></fieldset>
     <fieldset class="field segmented" data-opt="theme"><legend>Board theme</legend><div class="seg">
       <label><input type="radio" name="theme" value="meadow"><span>Meadow</span></label>
       <label><input type="radio" name="theme" value="ice"><span>Ice</span></label>
       <label><input type="radio" name="theme" value="windy"><span>Windy</span></label>
     </div><p class="opt-note" id="theme-note"></p></fieldset>
-    <fieldset class="field segmented" data-opt="rounds"><legend>Rounds: best of</legend><div class="seg">
-      <label><input type="radio" name="rounds" value="3"><span>3</span></label>
-      <label><input type="radio" name="rounds" value="5"><span>5</span></label>
-      <label><input type="radio" name="rounds" value="7"><span>7</span></label>
-    </div></fieldset>
-    <fieldset class="field segmented" data-opt="tracerSpeed"><legend>Line speed</legend><div class="seg">
-      <label><input type="radio" name="tracerSpeed" value="slow"><span>Chill</span></label>
-      <label><input type="radio" name="tracerSpeed" value="normal"><span>Normal</span></label>
-      <label><input type="radio" name="tracerSpeed" value="fast"><span>Zoom</span></label>
-    </div></fieldset>
-    <label class="field" data-opt="holeCount"><span>Gobblers <output id="out-holeCount"></output></span><input type="range" name="holeCount"></label>
-    <label class="field" data-opt="holeSize"><span>Gobbler size <output id="out-holeSize"></output></span><input type="range" name="holeSize"></label>
-    <p class="why" data-why="holeSize" hidden></p>
-    <fieldset class="field segmented" data-opt="gobblerMove"><legend>Moving gobblers</legend><div class="seg">
-      <label><input type="radio" name="gobblerMove" value="off"><span>Off</span></label>
-      <label><input type="radio" name="gobblerMove" value="slow"><span>Slow</span></label>
-      <label><input type="radio" name="gobblerMove" value="fast"><span>Fast</span></label>
-    </div></fieldset>
-    <p class="why" data-why="gobblerMove" hidden></p>
-    <label class="field" data-opt="baseCount"><span>Blips per team <output id="out-baseCount"></output></span><input type="range" name="baseCount"></label>
-    <label class="field" data-opt="baseSize"><span>Blip size <output id="out-baseSize"></output></span><input type="range" name="baseSize"></label>
-    <div class="toggles" data-opt="powerUps"><label class="toggle toggle-wide"><input type="checkbox" name="powerUps"><span class="switch"></span><span class="toggle-text">Power-ups</span></label></div>
-    <div class="chips">
-      <label class="chip" data-opt="shield"><input type="checkbox" name="shield"><canvas class="chip-icon" data-power="shield" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Shield</b> survives one gobbler</span></label>
-      <p class="why" data-why="shield" hidden></p>
-      <label class="chip" data-opt="split"><input type="checkbox" name="split"><canvas class="chip-icon" data-power="split" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Split</b> forks your line in two</span></label>
-      <p class="why" data-why="split" hidden></p>
-      <label class="chip" data-opt="freeze"><input type="checkbox" name="freeze"><canvas class="chip-icon" data-power="freeze" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Freeze</b> stops moving gobblers</span></label>
-      <p class="why" data-why="freeze" hidden></p>
-    </div>
+    <details class="custom" id="custom">
+      <summary><span>Custom</span><b class="custom-state" id="custom-state">Tweak</b></summary>
+      <div class="group"><h3 class="group-title">Match</h3>
+        <fieldset class="field segmented" data-opt="difficulty"><legend>Bot brains</legend><div class="seg">
+          <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
+          <label><input type="radio" name="difficulty" value="medium"><span>Medium</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
+        </div></fieldset>
+        <fieldset class="field segmented" data-opt="rounds"><legend>Rounds, best of</legend><div class="seg">
+          <label><input type="radio" name="rounds" value="3"><span>3</span></label>
+          <label><input type="radio" name="rounds" value="5"><span>5</span></label>
+          <label><input type="radio" name="rounds" value="7"><span>7</span></label>
+        </div></fieldset>
+        <fieldset class="field segmented" data-opt="tracerSpeed"><legend>Line speed</legend><div class="seg">
+          <label><input type="radio" name="tracerSpeed" value="slow"><span>Chill</span></label>
+          <label><input type="radio" name="tracerSpeed" value="normal"><span>Normal</span></label>
+          <label><input type="radio" name="tracerSpeed" value="fast"><span>Zoom</span></label>
+        </div></fieldset>
+      </div>
+      <div class="group"><h3 class="group-title">Blips</h3>
+        <label class="field" data-opt="baseCount"><span>Blips per team <output id="out-baseCount"></output></span><input type="range" name="baseCount"></label>
+        <label class="field" data-opt="baseSize"><span>Blip size <output id="out-baseSize"></output></span><input type="range" name="baseSize"></label>
+      </div>
+      <div class="group"><h3 class="group-title">Gobblers</h3>
+        <label class="field" data-opt="holeCount"><span>Gobblers <output id="out-holeCount"></output></span><input type="range" name="holeCount"></label>
+        <label class="field" data-opt="holeSize"><span>Gobbler size <output id="out-holeSize"></output></span><input type="range" name="holeSize"></label>
+        <p class="why" data-why="holeSize" hidden></p>
+        <fieldset class="field segmented" data-opt="gobblerMove"><legend>Moving gobblers</legend><div class="seg">
+          <label><input type="radio" name="gobblerMove" value="off"><span>Off</span></label>
+          <label><input type="radio" name="gobblerMove" value="slow"><span>Slow</span></label>
+          <label><input type="radio" name="gobblerMove" value="fast"><span>Fast</span></label>
+        </div></fieldset>
+        <p class="why" data-why="gobblerMove" hidden></p>
+      </div>
+      <div class="group"><h3 class="group-title">Power-ups</h3>
+        <div class="toggles" data-opt="powerUps"><label class="toggle toggle-wide"><input type="checkbox" name="powerUps"><span class="switch"></span><span class="toggle-text">Power-ups</span></label></div>
+        <div class="chips">
+          <label class="chip" data-opt="shield"><input type="checkbox" name="shield"><canvas class="chip-icon" data-power="shield" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Shield</b> survives one gobbler</span></label>
+          <p class="why" data-why="shield" hidden></p>
+          <label class="chip" data-opt="split"><input type="checkbox" name="split"><canvas class="chip-icon" data-power="split" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Split</b> forks your line in two</span></label>
+          <p class="why" data-why="split" hidden></p>
+          <label class="chip" data-opt="freeze"><input type="checkbox" name="freeze"><canvas class="chip-icon" data-power="freeze" width="40" height="40" aria-hidden="true"></canvas><span class="chip-text"><b>Freeze</b> stops moving gobblers</span></label>
+          <p class="why" data-why="freeze" hidden></p>
+        </div>
+      </div>
+    </details>
     <p class="fit-note" id="fit-note" hidden></p>
   </form>
   <div class="settings-actions">
@@ -276,48 +299,48 @@
 </section>
 
 <section class="screen screen-campaign screen-scroll" id="campaign" hidden>
-  <div class="screen-head"><button class="btn btn-small btn-ghost back-btn" data-back aria-label="Back">◀ Back</button><h2 class="screen-title">Puzzles</h2><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 class="screen-title">Puzzles</h2><span class="head-spacer"></span></div>
   <p class="screen-sub" id="campaign-stars">0 of 36 stars</p>
   <div class="levels" id="levels"></div>
 </section>
 
 <section class="screen screen-wardrobe screen-scroll" id="wardrobe" hidden>
-  <div class="screen-head"><button class="btn btn-small btn-ghost back-btn" data-back aria-label="Back">◀ Back</button><h2 class="screen-title">Wardrobe</h2><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 class="screen-title">Wardrobe</h2><span class="head-spacer"></span></div>
   <p class="screen-sub" id="wardrobe-sub">Earn stars and wins to unlock outfits.</p>
   <div class="outfits" id="outfits"></div>
 </section>
 
-<section class="screen screen-handoff" id="handoff" hidden>
-  <button class="btn btn-small btn-ghost back-btn corner-back" data-back aria-label="Back to pause">◀ Pause</button>
+<section class="screen screen-handoff screen-tap" id="handoff" hidden>
+  <button class="btn btn-ghost btn-icon back-btn corner-back" data-back aria-label="Back to pause" title="Back to pause"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
   <svg class="handoff-blip" id="handoff-blip" aria-hidden="true"><use href="#blip-melon"/></svg>
   <h2 class="handoff-title" id="handoff-title">Pass to Player 2</h2>
   <p class="handoff-text" id="handoff-text">No peeking, Player 1!</p>
-  <button class="btn btn-go btn-big" id="handoff-go">I'm Player 2, let's go</button>
+  <p class="tap-on" id="handoff-go">Player 2, tap anywhere to start</p>
 </section>
 
 <section class="screen screen-pause" id="pause" hidden>
   <div class="card sheet">
     <h2>Paused</h2>
-    <button class="btn btn-go btn-big" id="resume-btn">Keep playing</button>
-    <button class="btn btn-ghost" id="restart-btn">Start over</button>
-    <button class="btn btn-ghost" id="quit-btn">Back to menu</button>
+    <button class="btn btn-go" id="resume-btn">Keep playing</button>
+    <div class="row sheet-row">
+      <button class="btn btn-ghost btn-icon" id="quit-btn" aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-home"/></svg></button>
+      <button class="btn btn-ghost" id="restart-btn">Start over</button>
+    </div>
   </div>
 </section>
 
-<section class="screen screen-round" id="round" hidden>
-  <div class="card sheet">
-    <svg class="over-blip" id="round-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
-    <p class="kicker" id="round-kicker">Round 1 of 5</p>
-    <h2 id="round-title">Round to you!</h2>
-    <div class="tally" aria-label="Match score">
-      <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="round-you-name">You</span></span><b id="round-you">1</b></span>
-      <span class="tally-colon">:</span>
-      <span class="tally-side"><b id="round-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="round-them-name">Bots</span></span></span>
-    </div>
-    <p id="round-text">First to 3 rounds wins the match.</p>
-    <button class="btn btn-go btn-big" id="next-round">Next round</button>
-    <button class="btn btn-ghost" id="round-menu">Menu</button>
+<section class="screen screen-round screen-tap" id="round" hidden>
+  <button class="btn btn-ghost btn-icon back-btn corner-back" data-back aria-label="Pause" title="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+  <p class="kicker scene-kicker" id="round-kicker">Round 1 of 5</p>
+  <svg class="over-blip" id="round-blip" aria-hidden="true"><use href="#blip-mint"/></svg>
+  <h2 class="scene-title" id="round-title">Round to you!</h2>
+  <div class="tally scene-tally" aria-label="Match score">
+    <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="round-you-name">You</span></span><b id="round-you">1</b></span>
+    <span class="tally-colon" aria-hidden="true">:</span>
+    <span class="tally-side"><b id="round-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="round-them-name">Bots</span></span></span>
   </div>
+  <p class="scene-text" id="round-text">First to 3 wins the match.</p>
+  <p class="tap-on" id="round-go">Tap anywhere for round 2</p>
 </section>
 
 <section class="screen screen-over" id="over" hidden>
@@ -328,14 +351,16 @@
     <h2 id="over-title">You win!</h2>
     <div class="tally" aria-label="Final score">
       <span class="tally-side"><span class="tally-who"><svg aria-hidden="true"><use href="#blip-mint"/></svg><span class="tally-name" id="over-you-name">You</span></span><b id="over-you">3</b></span>
-      <span class="tally-colon">:</span>
+      <span class="tally-colon" aria-hidden="true">:</span>
       <span class="tally-side"><b id="over-them">0</b><span class="tally-who"><svg aria-hidden="true"><use href="#blip-melon"/></svg><span class="tally-name" id="over-them-name">Bots</span></span></span>
     </div>
     <p id="over-text">What a bonkfest!</p>
     <p class="share-text" id="share-text" hidden></p>
-    <button class="btn btn-go btn-big" id="again-btn">Rematch!</button>
-    <button class="btn btn-sky" id="share-btn" hidden>Copy my result</button>
-    <button class="btn btn-ghost" id="menu-btn">Menu</button>
+    <div class="row sheet-row">
+      <button class="btn btn-ghost btn-icon" id="menu-btn" aria-label="Menu" title="Menu"><svg aria-hidden="true"><use href="#i-home"/></svg></button>
+      <button class="btn btn-go" id="again-btn">Rematch!</button>
+    </div>
+    <button class="btn btn-sky" id="share-btn" hidden>Share my grid</button>
   </div>
 </section>
 
@@ -345,7 +370,7 @@
     <p class="kicker" id="level-kicker">Puzzle 1</p>
     <h2 id="level-title">Puzzle cleared!</h2>
     <p id="level-text">Bonked in 1 shot.</p>
-    <button class="btn btn-go btn-big" id="level-next">Next puzzle</button>
+    <button class="btn btn-go" id="level-next">Next puzzle</button>
     <button class="btn btn-ghost" id="level-retry">Try again</button>
     <button class="btn btn-ghost" id="level-list">All puzzles</button>
   </div>

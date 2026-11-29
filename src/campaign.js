@@ -51,6 +51,16 @@ export const LEVELS = Object.freeze([
 
 export const MAX_STARS = LEVELS.length * 3;
 
+/** The short guided warm-up every new player clears before a first real game. Only these boards show the steering hint. */
+export const GUIDED = Object.freeze([
+  { name: 'Bonk!', goal: ['Tap your round blip to launch a line.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+    player: [P(180, 600)], enemy: [P(180, 215)], holes: [], powers: [], par: 1 },
+  { name: 'Steer', goal: ['Launch, then curve past the gobbler.', 'Hold the left or right half of the screen to steer. BONK when the blip glows.'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+    player: [P(180, 600)], enemy: [P(180, 215)], holes: [{ x: 180, y: 390, r: 20 }], powers: [], par: 1 },
+  { name: 'Mind the edge', goal: ['Launch and steer over to the far blip.', 'Keep the tip inside the field. Crossing the edge loses the shot. BONK when it glows.'], hint: 'Steer over to the far blip. If the tip of your line crosses the edge of the field, the shot is lost.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+    player: [P(150, 600)], enemy: [P(290, 215)], holes: [], powers: [], par: 1 },
+].map((l, i) => Object.freeze({ ...l, id: i, shots: l.par + 4 })));
+
 /** The fixed setup a puzzle plays with, for the setup rules and the HUD. */
 export const levelSetup = (level) => ({ theme: level.theme, gobblerMove: level.gobblerMove, tracerSpeed: level.tracerSpeed, baseCount: level.enemy.length, baseSize: R, holeCount: level.holes.length, powerUps: level.powers.length > 0 });
 

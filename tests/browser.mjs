@@ -15,7 +15,9 @@ const c = await launchChrome();
 const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false, powerUps: false };
 let failed = 0;
 
+const only = process.env.ONLY ? process.env.ONLY.split('|') : null;
 async function check(name, fn) {
+  if (only && !only.some((o) => name.includes(o))) return;
   try {
     const detail = await fn();
     console.log(`PASS ${name}${detail ? ` ${detail}` : ''}`);
@@ -36,7 +38,7 @@ async function readyFor(query, stored, values = {}) {
   await startMode(c, 'ai', values);
   await c.click('#shuffle-btn');
   await c.click('#ready-btn');
-  await waitState('select');
+  await waitState('select', 15000);
 }
 async function launchLevel(index, stored = seen, progress = null) {
   await fresh(c, base, '?seed=1', stored);
@@ -102,7 +104,7 @@ try {
     expect(await c.evaluate('document.body.dataset.tutorialStep') === '0', 'tutorial restarts at step 1');
     const copy = await c.evaluate("document.getElementById('carousel').textContent");
     expect(/Hold a side to steer/.test(copy) && /BONK!/.test(copy) && /Tilt to steer/.test(copy) && /Shield/.test(copy), 'tutorial teaches half-screen steering, BONK, tilt option and power-ups');
-    expect(await text('tut-back') === '◀ Menu' && !(await c.evaluate("document.getElementById('tut-skip')")), 'Back names the menu and there is no duplicate Skip');
+    expect(await c.evaluate("document.getElementById('tut-back').getAttribute('aria-label')") === 'Back to menu' && !(await c.evaluate("document.getElementById('tut-skip')")), 'Back names the menu and there is no duplicate Skip');
     expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
     await c.click('#tut-back');
     await waitState('menu');
@@ -137,7 +139,7 @@ try {
     await setSetup(c, { difficulty: 'hard', theme: 'ice', rounds: 3, tracerSpeed: 'fast', holeCount: 5 });
     await c.navigate(`${base}?seed=14`);
     await waitState('menu');
-    expect(await text('diff-chip') === 'Hard', 'menu chip shows bot brains');
+    expect(await text('diff-chip') === 'Custom', 'menu chip shows the chosen preset or Custom');
     await c.click('#play-ai');
     const kept = await c.evaluate("(() => { const f = document.getElementById('setup-form').elements; return [f.difficulty.value, f.theme.value, f.rounds.value, f.tracerSpeed.value, f.holeCount.value]; })()");
     expect(JSON.stringify(kept) === JSON.stringify(['hard', 'ice', '3', 'fast', '5']), `remembered ${kept}`);
@@ -257,7 +259,7 @@ try {
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('handoff');
-    expect((await c.evaluate("document.querySelector('#handoff [data-back]').textContent")).includes('Pause'), 'handoff Back names where it goes');
+    expect((await c.evaluate("document.querySelector('#handoff [data-back]').getAttribute('aria-label')")).includes('pause'), 'handoff Back names where it goes');
     await backTo('paused');
     await backTo('handoff', () => c.press('Escape'));
     await c.click('#handoff-go');
@@ -274,7 +276,7 @@ try {
     for (let k = 0; k < 40 && (await state(c)) !== 'over'; k++) {
       await c.waitFor('["select", "round", "over", "place"].includes(document.body.dataset.state)', 30000);
       const st = await state(c);
-      if (st === 'round') await c.click('#next-round');
+      if (st === 'round') await c.click('#round');
       else if (st === 'place') { await c.click('#shuffle-btn'); await c.click('#ready-btn'); await sleep(100); }
       else if (st === 'select') {
         await pickLauncher(c);
@@ -294,7 +296,8 @@ try {
     await backTo('campaign', () => c.press('Escape'));
     await backTo('menu');
     const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
-    for (const id of ['pause', 'round', 'over', 'levelover']) expect(exits[id].back === 0 && exits[id].buttons >= 2, `${id} uses its own exits, no corner Back: ${JSON.stringify(exits[id])}`);
+    for (const id of ['pause', 'over', 'levelover']) expect(exits[id].back === 0 && exits[id].buttons >= 2, `${id} uses its own exits, no corner Back: ${JSON.stringify(exits[id])}`);
+    expect(exits.round.back === 1 && exits.round.buttons === 1, `the round scene continues on any tap and keeps one corner Pause: ${JSON.stringify(exits.round)}`);
     for (const id of ['handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
     return trail.join(' > ');
   });
@@ -337,7 +340,7 @@ try {
     await c.evaluate("window.__page = 1; document.getElementById('place-back').click(); history.back(); true");
     await sleep(500);
     expect(await state(c) === 'menu' && await c.evaluate('window.__page === 1'), `placement Back then hardware Back is exactly two steps, no double pop: ${await state(c)}`);
-    await c.evaluate("history.back(); true");
+    await c.evaluate("setTimeout(() => history.back(), 0); true");
     await c.waitFor('window.__page === undefined', 4000);
     await waitState('menu');
     await c.evaluate("window.__page = 2; true");
@@ -345,7 +348,7 @@ try {
     await waitState('settings');
     await c.click('#close-settings');
     await waitState('menu');
-    await c.evaluate("history.back(); true");
+    await c.evaluate("setTimeout(() => history.back(), 0); true");
     await c.waitFor('window.__page === undefined', 4000);
   });
 
@@ -353,7 +356,8 @@ try {
     await readyFor('?seed=13', { ...seen, holeCount: 0 });
     await pickLauncher(c);
     await waitState('aim');
-    await c.waitFor("!document.getElementById('steer-hint').hidden", 1000);
+    await sleep(200);
+    expect(await hidden('steer-hint'), 'the steering stickers belong to the guided warm-up only');
     const h0 = (await snap(c)).turn.heading;
     const quick = await holdField('left', 40);
     expect(quick.steer < 0 && quick.steer > -1, `a quick touch only nudges: ${quick.steer}`);
@@ -367,8 +371,6 @@ try {
     expect(right.state === 'aim' && right.steer === 1 && right.turn.heading > h1 + 0.2, `right half steers right ${right.steer}`);
     await sleep(40);
     expect(await state(c) === 'aim', 'pressing the field never bonks or ends the turn');
-    await sleep(900);
-    expect(await hidden('steer-hint'), 'the halves hint fades after 1.5s');
     await waitArmed(c);
     await bonk(c);
     await c.waitFor('document.body.dataset.outcome === "tap"', 3000);
@@ -631,7 +633,7 @@ try {
     const tally = await c.evaluate("(() => { const icon = document.querySelector('#round .tally-side svg').getBoundingClientRect(); const name = document.getElementById('round-you-name').getBoundingClientRect(); const digit = document.getElementById('round-you').getBoundingClientRect(); return { icon: icon.height, inline: Math.abs((name.top + name.bottom) / 2 - (digit.top + digit.bottom) / 2) }; })()");
     expect(tally.icon >= 40 && tally.inline < 8, `tally icons 40px and names inline: ${JSON.stringify(tally)}`);
     expect(await hidden('hud'), 'hud hidden behind the round sheet');
-    await c.click('#next-round');
+    await c.click('#round');
     await waitState('place');
     const s = await snap(c);
     expect(s.match.wins.player === 1 && s.world.bases.enemy.every((b) => b.alive), 'fresh board for round 2');
@@ -718,9 +720,9 @@ try {
 
   await check('puzzles: stars, saved progress and unlocking in order', async () => {
     await launchLevel(0);
-    expect(await text('score-you-name') === 'Shots' && await text('score-you') === '4', 'shots left in the HUD');
+    expect(await text('score-you-name') === 'Shots left' && await text('score-you') === '4', 'shots left in the HUD');
     const icons = await c.evaluate("(() => { const t = getComputedStyle(document.querySelector('.score-them .dot')); const y = getComputedStyle(document.querySelector('.score-you .dot')); return { target: t.backgroundImage, star: y.clipPath, bg: y.backgroundColor }; })()");
-    expect(/radial/.test(icons.target) && /polygon/.test(icons.star) && !/31, 214, 168/.test(icons.bg), `neutral counters, not team dots: ${JSON.stringify(icons)}`);
+    expect(/radial/.test(icons.target) && /255, 210, 63/.test(icons.bg), `neutral counters (ink target, sun shot dot), not team dots: ${JSON.stringify(icons)}`);
     await pickLauncher(c);
     await waitState('aim');
     expect(await steerUntilTouching(c), 'touching the blip');
@@ -785,10 +787,11 @@ try {
     expect(tag && /^[A-Z][a-z]{2} \d{1,2}$/.test(tag.text) && tag.transform === 'none', `date sits in the hint pill: ${JSON.stringify(tag)}`);
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
-    await waitState('select');
+    await c.waitFor('["select", "ai"].includes(document.body.dataset.state)', 8000);
     const played = await snap(c);
     const holes = placeGobblers({ ...expected, bases: played.world.bases }, seed, fixed).world.holes;
-    expect(JSON.stringify(played.world.holes) === JSON.stringify(holes), 'gobblers follow the date seed and the planted lanes');
+    expect(JSON.stringify(played.world.holes) === JSON.stringify(holes), `gobblers follow the date seed and the planted lanes ${JSON.stringify(played.world.holes).slice(0, 120)} vs ${JSON.stringify(holes).slice(0, 120)}`);
+    await waitState('select', 15000);
     expect(await c.evaluate("Boolean(document.querySelector('#prompt-text .daily-tag'))"), 'date in the prompt pill during play');
     await c.press('Escape');
     await c.click('#quit-btn');
@@ -860,7 +863,7 @@ try {
     await c.evaluate(`localStorage.clear(); localStorage.setItem('tracer.settings.v2', JSON.stringify({ tutorialSeen: true, calibrated: true, difficulty: 'hard', sound: false, holeCount: 3 })); true`);
     await c.navigate(base);
     await waitState('menu');
-    expect(await text('diff-chip') === 'Hard', 'difficulty carried over');
+    expect(await text('diff-chip') === 'Custom' && (await snap(c)).setupStore.ai.custom.difficulty === 'hard', 'difficulty carried over');
     await c.click('#play-ai');
     expect(await c.evaluate("document.getElementById('setup-form').elements.holeCount.value") === '3', 'board carried over');
   });
@@ -896,6 +899,7 @@ try {
     expect(knobs.every((k) => k.box === 'border-box' && Math.abs(k.inset - k.left) < 0.6 && k.mid < 4), `knobs ${JSON.stringify(knobs)}`);
     await clickBack();
     await c.click('#play-ai');
+    await c.evaluate("document.getElementById('custom').open = true; true");
     await sleep(400);
     const seg = await c.evaluate(`[...document.querySelectorAll('#setup .seg')].filter((s) => s.offsetParent).map((s) => {
       const labels = [...s.querySelectorAll('label')]; const rs = labels.map((l) => l.getBoundingClientRect());
@@ -1100,7 +1104,7 @@ try {
   await check('tutorial art keeps its shape and the setup and settings bars stay compact at 360x640', async () => {
     try {
       await setViewport(c, { width: 360, height: 640 });
-      await fresh(c, base, '?seed=18', { sound: false, vibration: false });
+      await fresh(c, base, '?seed=18', { sound: false, vibration: false, guided: true });
       const art = await c.evaluate("(() => { const a = document.querySelector('.tut-card .art').getBoundingClientRect(); const card = document.querySelector('.tut-card').getBoundingClientRect(); return { ratio: a.width / a.height, share: a.height / card.height }; })()");
       expect(Math.abs(art.ratio - 1.5) < 0.05 && art.share <= 0.5, JSON.stringify(art));
       await c.click('#tut-back');
@@ -1269,10 +1273,10 @@ try {
     await c.click('#ready-btn');
     await waitState('select');
     const before = await snap(c);
-    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1'))");
+    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.run.v1'))");
     expect(run && run.owner === (await snap(c)).sessionId, 'this page owns the run');
     await sleep(1800);
-    expect((await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')).beat")) > run.beat, 'heartbeat keeps the run fresh');
+    expect((await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')).beat")) > run.beat, 'heartbeat keeps the run fresh');
     await c.navigate(base);
     await waitState('select', 5000);
     let s = await snap(c);
@@ -1287,7 +1291,7 @@ try {
     await waitState('paused');
     await c.click('#quit-btn');
     await waitState('menu');
-    expect((await store())[today].status === 'abandoned' && !(await c.evaluate("localStorage.getItem('wiggle-bonk.dailyrun.v1')")), 'only an explicit quit forfeits');
+    expect((await store())[today].status === 'abandoned' && !(await c.evaluate("localStorage.getItem('wiggle-bonk.run.v1')")), 'only an explicit quit forfeits');
   });
 
   await check('page ownership: a duplicated tab never shares the run, a stale run resumes, and a tab that lost it steps back', async () => {
@@ -1301,28 +1305,28 @@ try {
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('select');
-    await c.evaluate("(() => { window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true); const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.owner = 'duplicate-tab'; r.beat = Date.now() + 4000; localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); return true; })()");
+    await c.evaluate("(() => { window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true); const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); r.owner = 'duplicate-tab'; r.beat = Date.now() + 4000; localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify(r)); return true; })()");
     await c.navigate(base);
     await waitState('menu');
     let st = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1'))");
     expect(st[today].status === 'playing' && await text('daily-chip') === 'In play', `a live run in another tab is left alone: ${JSON.stringify(st[today])}`);
-    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.beat = Date.now() - 60000; localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); return true; })()");
+    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); r.beat = Date.now() - 60000; localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify(r)); return true; })()");
     await c.navigate(base);
     await c.waitFor('["select", "ai"].includes(document.body.dataset.state)', 5000);
     const me = (await snap(c)).sessionId;
-    expect((await snap(c)).mode === 'daily' && (await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')).owner")) === me, 'a stale run resumes here and this page owns it');
-    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1')); r.owner = 'tab-b'; r.beat = Date.now(); localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify(r)); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); return true; })()");
+    expect((await snap(c)).mode === 'daily' && (await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')).owner")) === me, 'a stale run resumes here and this page owns it');
+    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); r.owner = 'tab-b'; r.beat = Date.now(); localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify(r)); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); return true; })()");
     await waitState('menu', 3000);
     st = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.daily.v1'))");
     expect(/Continued in another tab/.test(await text('toast')) && st[today].status === 'playing', `the returning tab steps back without forfeiting: ${await text('toast')}`);
-    await c.evaluate("localStorage.removeItem('wiggle-bonk.dailyrun.v1'); localStorage.removeItem('wiggle-bonk.daily.v1'); true");
+    await c.evaluate("localStorage.removeItem('wiggle-bonk.run.v1'); localStorage.removeItem('wiggle-bonk.daily.v1'); true");
     await c.navigate(base);
     await waitState('menu');
     await startMode(c, 'daily');
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await waitState('select');
-    await c.evaluate("window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.dailyrun.v1', newValue: JSON.stringify({ owner: 'tab-c' }) })); true");
+    await c.evaluate("window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: JSON.stringify({ ...JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')), owner: 'tab-c' }) })); true");
     await waitState('menu', 3000);
     expect(/Continued in another tab/.test(await text('toast')), 'a takeover seen through a storage event also steps back');
   });
@@ -1373,7 +1377,7 @@ try {
     }
     await waitState('ai', 8000);
     await sleep(900);
-    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.dailyrun.v1'))");
+    const run = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.run.v1'))");
     await c.navigate(base);
     await c.waitFor('document.body.dataset.outcome && document.body.dataset.turnSide === "enemy"', 15000);
     const got = await c.evaluate('document.body.dataset.outcome');
@@ -1382,6 +1386,270 @@ try {
     expect(run.round.turnSide === 'enemy' && !run.midTurn && got === want, `replayed ${got}, expected ${want}`);
     await c.press('Escape');
     await c.click('#quit-btn');
+  });
+
+
+  await check('performance: DPR capped at 2, the frame loop rests behind menus and pause, finished lines are stroked once', async () => {
+    try {
+      await c.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await fresh(c, base, '?seed=13', seen);
+      await waitState('menu');
+      await sleep(400);
+      const d = await drawn();
+      const size = await c.evaluate("({ w: document.getElementById('game').width, cw: document.getElementById('game').clientWidth })");
+      expect(d.dpr === 2 && size.w === size.cw * 2, `pixel ratio ${d.dpr}, canvas ${JSON.stringify(size)}`);
+      const restMenu = await c.evaluate('window.wiggleBonk.snapshot().running');
+      const f0 = (await drawn()).frames;
+      await sleep(600);
+      expect(!restMenu && (await drawn()).frames === f0, 'nothing draws behind the menu');
+      await startMode(c, 'ai', { holeCount: 0, tracerSpeed: 'slow', powerUps: false });
+      await c.click('#shuffle-btn');
+      await c.click('#ready-btn');
+      await waitState('select');
+      await pickLauncher(c);
+      await waitState('aim');
+      await sleep(250);
+      const p0 = (await drawn()).backPaints;
+      let worst = 0;
+      for (let i = 0; i < 20; i++) { worst = Math.max(worst, (await drawn()).lineSegments); await sleep(90); }
+      const s = await snap(c);
+      const d2 = await drawn();
+      expect(s.state === 'aim' && d2.backPaints === p0, `no full repaints while the line grows (${p0} to ${d2.backPaints}, ${s.state})`);
+      expect(worst <= 24, `each frame strokes only the newest segments, worst ${worst}`);
+      await c.click('#pause-btn');
+      await waitState('paused');
+      await sleep(300);
+      const f1 = (await drawn()).frames;
+      await sleep(600);
+      expect((await drawn()).frames === f1 && !(await c.evaluate('window.wiggleBonk.snapshot().running')), 'the paused board is drawn once');
+      await c.click('#resume-btn');
+      await waitState('aim');
+    } finally {
+      await setViewport(c, { width: 390, height: 844 });
+    }
+  });
+
+  await check('icon-only Back, Pause and Menu buttons have labels, and sheet buttons share one height', async () => {
+    await readyFor('?seed=3', seen);
+    await c.click('#pause-btn');
+    await waitState('paused');
+    const pause = await c.evaluate("['resume-btn', 'restart-btn', 'quit-btn'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().height))");
+    expect(new Set(pause).size === 1, `pause buttons ${pause}`);
+    const icons = await c.evaluate("[...document.querySelectorAll('.btn-icon, .icon-btn')].map((b) => ({ label: b.getAttribute('aria-label'), text: b.textContent.trim() }))");
+    expect(icons.length >= 10 && icons.every((b) => b.label && b.label.length > 2 && b.text === ''), JSON.stringify(icons));
+    await c.click('#quit-btn');
+    await waitState('menu');
+  });
+
+  await check('setup: Easy, Medium and Hard up front, grouped Custom tucked away, choices remembered and v1 setups migrated', async () => {
+    await fresh(c, base, '?seed=4', { tutorialSeen: true, calibrated: true, sound: false, vibration: false });
+    await c.click('#play-ai');
+    await waitState('setup');
+    const first = await c.evaluate("({ preset: document.querySelector('input[name=preset]:checked')?.value, open: document.getElementById('custom').open, groups: document.querySelectorAll('#custom .group').length, theme: !!document.querySelector('#setup-form > [data-opt=theme]') })");
+    expect(first.preset === 'medium' && !first.open && first.groups === 4 && first.theme, JSON.stringify(first));
+    await setSetup(c, { preset: 'hard' });
+    let s = await snap(c);
+    expect(s.setupDraft.tracerSpeed === 'fast' && s.setupDraft.difficulty === 'hard' && s.setupStore.ai.preset === 'hard', JSON.stringify(s.setupStore.ai));
+    await setSetup(c, { theme: 'ice' });
+    s = await snap(c);
+    expect(s.setupStore.ai.preset === 'hard' && s.setupDraft.theme === 'ice', 'the theme never breaks a preset');
+    await setSetup(c, { holeCount: 2 });
+    s = await snap(c);
+    expect(s.setupStore.ai.preset === 'custom' && s.setupDraft.holeCount === 2 && s.setupDraft.tracerSpeed === 'fast', 'tweaking starts a custom mix from the preset');
+    await clickBack();
+    await waitState('menu');
+    expect(await text('diff-chip') === 'Custom', await text('diff-chip'));
+    await c.evaluate(`localStorage.removeItem('wiggle-bonk.setup.v2'); localStorage.setItem('wiggle-bonk.setup.v1', JSON.stringify({ ai: { difficulty: 'easy', holeCount: 5, theme: 'windy' }, pvp: {} })); true`);
+    await sleep(100);
+    await c.navigate(`${base}?seed=4`);
+    await waitState('menu');
+    s = await snap(c);
+    expect(s.setupStore.version === 2 && s.setupStore.ai.preset === 'custom' && s.setupStore.ai.custom.holeCount === 5 && s.setupStore.ai.theme === 'windy' && s.setupStore.pvp.preset === 'medium', JSON.stringify(s.setupStore));
+    expect(await c.evaluate("localStorage.getItem('wiggle-bonk.setup.v1') !== null"), 'the v1 key is left untouched');
+  });
+
+  await check('reduce motion follows the system until switched, and gates the CSS animations', async () => {
+    try {
+      await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await fresh(c, base, '?seed=4', seen);
+      await waitState('menu');
+      const dur = () => c.evaluate("getComputedStyle(document.querySelector('.logo-line span')).animationDuration");
+      expect((await snap(c)).motion === 'reduce' && (await dur()) !== '2.4s', `system reduce stills the logo (${await dur()})`);
+      await setSettings(c, {});
+      expect(await c.evaluate("document.getElementById('settings-form').elements.reduceMotion.checked"), 'the toggle starts at the system value');
+      await setSettings(c, { reduceMotion: false });
+      expect((await snap(c)).motion === 'full' && (await snap(c)).settings.reduceMotion === false, 'switching it off overrides the system');
+      await clickBack();
+      await waitState('menu');
+      expect((await dur()) === '2.4s', `logo wobbles again (${await dur()})`);
+      await c.send('Emulation.setEmulatedMedia', { features: [] });
+      await setSettings(c, { reduceMotion: true });
+      expect((await snap(c)).motion === 'reduce', 'switching it on works without the system setting');
+    } finally {
+      await c.send('Emulation.setEmulatedMedia', { features: [] });
+    }
+  });
+
+  await check('colour-blind colours repaint blips, gobblers and the HUD', async () => {
+    await fresh(c, base, '?seed=4', seen);
+    await setSettings(c, { palette: true });
+    await clickBack();
+    await readyFor('?seed=4', { ...seen, palette: 'safe' });
+    const d = await drawn();
+    const dot = await c.evaluate("getComputedStyle(document.querySelector('.dot-mint')).backgroundColor");
+    expect(d.palette === 'safe' && dot === 'rgb(86, 180, 233)', `${d.palette} ${dot}`);
+  });
+
+  await check('idle hint: a quiet pulse on the launcher after a few idle seconds, never under reduced motion', async () => {
+    await readyFor('?seed=5', seen);
+    expect(!(await drawn()).idlePulse, 'no pulse straight away');
+    await c.waitFor('window.wiggleBonk.drawn().idlePulse', 7000);
+    await readyFor('?seed=5', { ...seen, reduceMotion: true });
+    await sleep(5000);
+    expect(!(await drawn()).idlePulse, 'reduced motion keeps it off');
+  });
+
+  await check('guided warm-up: a new player clears three steps before the first real game, and only it shows the steering hint', async () => {
+    await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+    await waitState('menu');
+    await c.click('#play-ai');
+    const at = async (want, timeout) => { try { await waitState(want, timeout); } catch { const q = await snap(c); throw new Error(`wanted ${want}: ${JSON.stringify({ state: q.state, mode: q.mode, level: q.level, shots: q.shots, guided: q.settings.guided })}`); } };
+    await at('select', 15000);
+    expect((await snap(c)).mode === 'guided', 'Play the Bots opens the warm-up first');
+    for (let step = 0; step < 3; step++) {
+      await at('select', 15000);
+      await pickLauncher(c);
+      await waitState('aim');
+      if (step === 1) {
+        await c.waitFor("!document.getElementById('steer-hint').hidden", 1500);
+        expect((await snap(c)).steerHint, 'the steering hint shows in the warm-up');
+        const before = (await snap(c)).nearCues;
+        await c.waitFor('window.wiggleBonk.snapshot().state !== "aim"', 9000);
+        const after = await snap(c);
+        expect(after.nearCues === before + 1, `one near-gobbler cue for the one gobbler (${before} to ${after.nearCues})`);
+        await c.waitFor('document.body.dataset.state === "select" && window.wiggleBonk.snapshot().mode === "guided"', 20000);
+        await pickLauncher(c);
+        await waitState('aim');
+      }
+      if (await steerUntilTouching(c)) await bonk(c);
+      await waitState('levelover', 8000);
+      expect(!(await hidden('level-next')), `step ${step + 1} cleared`);
+      await c.click('#level-next');
+    }
+    await waitState('setup');
+    expect((await snap(c)).settings.guided === true, 'the warm-up is remembered');
+    await setSetup(c, { holeCount: 0, powerUps: false });
+    await c.click('#start-btn');
+    await waitState('place');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('select', 15000);
+    await pickLauncher(c);
+    await waitState('aim');
+    expect(await hidden('steer-hint'), 'no steering hint in normal play');
+  });
+
+  await check('any match resumes after a reload, and a Play with Friend match resumes at a handoff', async () => {
+    await readyFor('?seed=5', seen);
+    await c.navigate(`${base}?seed=5`);
+    await c.waitFor('["select", "ai", "resolve"].includes(document.body.dataset.state)', 8000);
+    const s = await snap(c);
+    expect(s.mode === 'ai' && s.world.bases.player.length > 0, `bot match resumed ${s.mode}`);
+    await waitState('select', 15000);
+    await c.press('Escape');
+    await c.click('#quit-btn');
+    await waitState('menu');
+    expect(!(await c.evaluate("localStorage.getItem('wiggle-bonk.run.v1')")), 'quitting drops the saved match');
+    await fresh(c, base, '?seed=8', seen);
+    await startMode(c, 'pvp');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await c.click('#handoff-go');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState('handoff');
+    await c.navigate(`${base}?seed=8`);
+    await waitState('handoff');
+    expect((await snap(c)).mode === 'pvp', 'resumes at a handoff so the right player holds the phone');
+    await c.click('#handoff-go');
+    await waitState('select');
+    await c.press('Escape');
+    await c.click('#quit-btn');
+    await c.evaluate(`localStorage.setItem('wiggle-bonk.dailyrun.v1', JSON.stringify({ date: '2000-01-01', owner: 'old', beat: 0, match: { wins: { player: 0, enemy: 0 }, history: [] } })); true`);
+    await c.navigate(base);
+    await waitState('menu');
+    expect(await c.evaluate("localStorage.getItem('wiggle-bonk.dailyrun.v1') === null && localStorage.getItem('wiggle-bonk.run.v1') === null"), 'the legacy daily run key is migrated, then expires as an old date');
+  });
+
+  await check('between rounds: big centred text, tap anywhere to continue, no bottom buttons', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0, baseCount: 1 });
+    await pickLauncher(c);
+    await waitState('aim');
+    await steerUntilTouching(c);
+    await bonk(c);
+    await waitState('round', 6000);
+    await sleep(1500);
+    expect(!(await c.evaluate('window.wiggleBonk.snapshot().running')), 'the loop rests on the round scene once nothing moves');
+    const ui = await c.evaluate("({ buttons: [...document.querySelectorAll('#round button')].map((b) => b.getAttribute('aria-label')), go: document.getElementById('round-go').textContent })");
+    expect(ui.buttons.length === 1 && ui.buttons[0] === 'Pause' && /Tap anywhere/.test(ui.go), JSON.stringify(ui));
+    await c.click('#round');
+    await waitState('place');
+  });
+
+
+  await check('only an on-screen match can be taken over: a first-run tab in the tutorial ignores another tab saving a match', async () => {
+    await fresh(c, base, '?seed=2', { sound: false, vibration: false });
+    await waitState('tutorial');
+    const other = JSON.stringify({ mode: 'ai', owner: 'tab-b', beat: Date.now(), match: { wins: { player: 0, enemy: 0 }, history: [], rounds: 5, toWin: 3, winner: null }, setup: {}, matchSeed: 1, round: { seed: 1, turnCount: 1, turnSide: 'player', world: null } });
+    await c.evaluate(`localStorage.setItem('wiggle-bonk.run.v1', ${JSON.stringify(other)}); window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: ${JSON.stringify(other)} })); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); true`);
+    await sleep(1800);
+    expect(await state(c) === 'tutorial' && !/another tab/.test(await text('toast')), `${await state(c)} ${await text('toast')}`);
+  });
+
+  await check('a malformed saved match is dropped and the game boots to the menu', async () => {
+    await fresh(c, base, '?seed=2', seen);
+    await c.evaluate(`localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify({ mode: 'ai', owner: 'x', beat: 0, match: { wins: { player: 0, enemy: 0 }, history: [] } })); true`);
+    await c.navigate(`${base}?seed=2`);
+    await waitState('menu');
+    expect(await c.evaluate("localStorage.getItem('wiggle-bonk.run.v1') === null"), 'the broken run is removed');
+    await c.navigate(`${base}?seed=2`);
+    await waitState('menu');
+  });
+
+
+  await check('two tabs: starting a match claims the run slot from another live tab, and only a takeover of the same run steps a tab back', async () => {
+    await fresh(c, base, '?seed=5', seen);
+    const foreign = { mode: 'ai', runId: 'tab-a-run', owner: 'tab-a', beat: Date.now(), match: { wins: { player: 0, enemy: 0 }, history: [], rounds: 5, toWin: 3, winner: null }, setup: {}, matchSeed: 9, round: { seed: 9, turnCount: 1, turnSide: 'player', world: null } };
+    await c.evaluate(`localStorage.setItem('wiggle-bonk.run.v1', ${JSON.stringify(JSON.stringify(foreign))}); true`);
+    await c.navigate(`${base}?seed=5`);
+    await waitState('menu');
+    await c.evaluate(`setInterval(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); if (r && r.owner === 'tab-a') localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify({ ...r, beat: Date.now() })); }, 500); true`);
+    await startMode(c, 'ai');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await c.waitFor('["select", "ai"].includes(document.body.dataset.state)', 8000);
+    await c.evaluate(`window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: ${JSON.stringify(JSON.stringify(foreign))} })); true`);
+    await sleep(3500);
+    const mine = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.run.v1'))");
+    const s = await snap(c);
+    expect(['select', 'ai', 'aim', 'resolve'].includes(s.state) && mine.owner === s.sessionId && !/another tab/.test(await text('toast')), `the new match keeps playing and owns the slot: ${s.state} ${mine.owner}`);
+    await c.evaluate("(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); const t = { ...r, owner: 'tab-b', beat: Date.now() }; localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify(t)); window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: JSON.stringify(t) })); return true; })()");
+    await waitState('menu', 4000);
+    expect(/another tab/.test(await text('toast')), 'another tab resuming this same run steps this tab back');
+  });
+
+  await check('the incremental tracer line matches a full redraw', async () => {
+    await readyFor('?seed=13', { ...seen, holeCount: 0 });
+    await pickLauncher(c);
+    await waitState('aim');
+    await c.key('keyDown', 'ArrowLeft'); await sleep(500); await c.key('keyUp', 'ArrowLeft'); await sleep(900);
+    await c.click('#pause-btn');
+    await waitState('paused');
+    await sleep(300);
+    const d = await c.evaluate('window.wiggleBonk.lineDiff()');
+    expect(d.dashes > 50 && d.dashOff / d.dashes < 0.01 && d.off / d.total < 0.0005, `dash pixels ${d.dashes}, of which ${d.dashOff} differ from a full redraw; ${d.off} of ${d.total} pixels differ in all (edge anti-aliasing)`);
+    await c.click('#quit-btn');
+    return `(${d.dashOff} of ${d.dashes} dash pixels and ${d.off} of ${d.total} pixels differ)`;
   });
 
   await check('no page errors', async () => { expect(c.errors.length === 0, c.errors.join('\n')); });

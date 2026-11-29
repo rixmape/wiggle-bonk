@@ -8,7 +8,11 @@ import {
 import { dailySetup, effectiveSetup, boardFor, clampSetup } from '../src/rules.js';
 import { existsSync } from 'node:fs';
 import { terrainProps, rippleAt, cloudX, streakX, BANDS, TERRAIN, THEME_TERRAIN } from '../src/terrain.js';
-import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD } from '../src/render.js';
+import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD, FORK, EDGE, MAX_DPR } from '../src/render.js';
+import { runAction, nearGobblers, shareGrid, SHARE_TILES, RUN_MODES, POWER, HOLE_REACH } from '../src/logic.js';
+import { SETUP_RULES, PRESET_NOTES, outfitOption } from '../src/rules.js';
+import { LEVELS, GUIDED } from '../src/campaign.js';
+import { OUTFITS } from '../src/wardrobe.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -202,8 +206,8 @@ test('only the first daily attempt is scored and the share line is accurate', ()
   const s2 = recordDaily(s1, '2026-11-28', { result: 'lose', score: '0-3', rounds: 3, bonks: 2 });
   assert.equal(s2, s1);
   assert.deepEqual(recordDaily('junk', '2026-11-29', win), { '2026-11-29': win });
-  assert.equal(dailyShare('2026-11-28', win), 'Wiggle Bonk Daily 2026-11-28: beat the bots 3-1 in 4 rounds with 13 bonks.');
-  assert.equal(dailyShare('2026-11-28', { result: 'lose', score: '0-3', rounds: 3, bonks: 1 }), 'Wiggle Bonk Daily 2026-11-28: lost to the bots 0-3 in 3 rounds with 1 bonk.');
+  assert.equal(dailyShare('2026-11-28', win), 'Wiggle Bonk Daily 2026-11-28\nBeat the bots 3-1 in 4 rounds\n13 bonks');
+  assert.equal(dailyShare('2026-11-28', { result: 'lose', score: '0-3', rounds: 3, bonks: 1 }), 'Wiggle Bonk Daily 2026-11-28\nLost to the bots 0-3 in 3 rounds\n1 bonk');
 });
 
 test('the tracer-stub folder redirects old installs and retires their service worker', () => {
@@ -275,7 +279,7 @@ test('tutorial art stays inside its rounded card and the desktop frame matches t
   const html = read('index.html');
   const avoid = html.slice(html.indexOf('art-avoid'), html.indexOf('</svg>', html.indexOf('art-avoid')));
   assert.match(avoid, /<clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"\/>/);
-  assert.match(avoid, /<g clip-path="url\(#avoid-clip\)"><rect x="10"[^>]*\/><rect x="276"[^>]*\/><\/g>/);
+  assert.match(avoid, /<g clip-path="url\(#avoid-clip\)" opacity="\.4"><rect x="10"[^>]*\/><rect x="284"[^>]*\/><\/g>/, 'soft edge lines stay inside the rounded card');
   assert.match(read('src/styles.css'), /width: calc\(\(100dvh - 56px\) \* 360 \/ 760 \+ 8px\)/);
 });
 
@@ -292,4 +296,89 @@ test('an in-progress daily run resumes in its own tab, stays put for another liv
   const settled = settleDailyExcept(store, '2026-11-28');
   assert.deepEqual([settled['2026-11-28'].status, settled['2026-11-27'].status], ['playing', 'abandoned']);
   assert.equal(settleDailyExcept(store, null)['2026-11-28'].status, 'abandoned');
+});
+
+test('any saved match resumes after a reload: daily keeps its rules, others resume unless a live tab owns them', () => {
+  const ctx = (now, me) => ({ now, me, today: '2026-11-29' });
+  const round = { seed: 7, turnCount: 3, turnSide: 'player', world: null };
+  const ai = { mode: 'ai', owner: 'a', beat: 10_000, match: newMatch(5), setup: {}, matchSeed: 42, round };
+  assert.deepEqual(RUN_MODES, ['ai', 'pvp', 'daily']);
+  assert.equal(runAction(ai, ctx(11_000, 'a')), 'resume');
+  assert.equal(runAction(ai, ctx(11_000, 'b')), 'busy', 'one tab owns a match at a time');
+  assert.equal(runAction(ai, ctx(10_000 + DAILY_RUN.staleMs + 1, 'b')), 'resume');
+  assert.equal(runAction({ ...ai, mode: 'pvp', date: '2020-01-01' }, ctx(11_000, 'a')), 'resume', 'only daily runs expire with the date');
+  const daily = { date: '2026-11-28', owner: 'a', beat: 10_000, match: newMatch(5), setup: {}, matchSeed: 1, round };
+  assert.equal(runAction(daily, ctx(11_000, 'a')), 'expire', 'a run without a mode is a daily run');
+  assert.equal(runAction({ ...daily, date: '2026-11-29' }, ctx(11_000, 'a')), dailyRunAction({ ...daily, date: '2026-11-29' }, ctx(11_000, 'a')));
+  for (const junk of [null, 'x', { mode: 'ai' }]) assert.equal(runAction(junk, ctx(0, 'a')), 'none');
+  for (const broken of [{ ...ai, round: undefined }, { ...ai, setup: null }, { ...ai, matchSeed: 'x' }, { ...ai, round: { ...round, turnSide: 'nobody' } }, { ...ai, match: { wins: {} } }, { ...ai, mode: 'campaign' }, { ...ai, round: { ...round, world: { bases: {} } } }]) {
+    assert.equal(runAction(broken, ctx(11_000, 'a')), 'invalid', `a malformed run is dropped ${JSON.stringify(broken).slice(0, 80)}`);
+  }
+});
+
+test('near-gobbler cue: only gobblers within the margin of a tip, never the one a shield is passing through', () => {
+  const world = { ...createWorld(5, { holeCount: 0, baseCount: 1 }).world, holes: [{ x: 180, y: 400, r: 14 }, { x: 40, y: 300, r: 14 }] };
+  const turn = { ...startTurn(withBases(world, 'player', [{ x: 180, y: 600, r: 24, alive: true }]), 'player', 0) };
+  const at = (y, extra = {}) => ({ ...turn, ...extra, points: [{ x: 180, y }] });
+  assert.deepEqual(nearGobblers(world, at(560), 16), []);
+  assert.deepEqual(nearGobblers(world, at(400 + 14 + HOLE_REACH + 15), 16), [0]);
+  assert.deepEqual(nearGobblers(world, at(430, { phased: 0 }), 16), [], 'a shielded pass is not a warning');
+  assert.deepEqual(nearGobblers(world, at(430, { phase: 'done' }), 16), []);
+  assert.deepEqual(nearGobblers(world, null, 16), []);
+});
+
+test('the daily share grid has one row per round with a burst per bonked blip', () => {
+  const log = [{ won: true, bonks: 4 }, { won: false, bonks: 1 }, { won: true, bonks: 9 }];
+  assert.deepEqual(shareGrid(log, 4), ['🟩💥💥💥💥', '🟥💥⬜⬜⬜', '🟩💥💥💥💥']);
+  assert.deepEqual(shareGrid([], 4), []);
+  assert.deepEqual(shareGrid('junk', 4), []);
+  const text = dailyShare('2026-11-29', { result: 'win', score: '3-1', rounds: 4, bonks: 12, blips: 4, log: [...log, { won: true, bonks: 4 }] });
+  assert.equal(text.split('\n').length, 6);
+  assert.equal(text.split('\n')[0], 'Wiggle Bonk Daily 2026-11-29');
+  assert.ok(!/[—;]/.test(text) && !/\w: /.test(text));
+  assert.equal(Object.keys(SHARE_TILES).length, 4);
+});
+
+test('new settings: reduce motion follows the system until chosen, colour look and guided warm-up are validated', () => {
+  assert.equal(clampSettings({}).reduceMotion, null);
+  assert.equal(clampSettings({ reduceMotion: true }).reduceMotion, true);
+  assert.equal(clampSettings({ reduceMotion: 'yes' }).reduceMotion, null);
+  assert.equal(clampSettings({ palette: 'safe' }).palette, 'safe');
+  assert.equal(clampSettings({ palette: 'neon' }).palette, 'standard');
+  assert.equal(clampSettings({}).guided, false);
+  assert.equal(clampSettings({ guided: true }).guided, true);
+});
+
+test('the split badge fork stays clear of its hexagon edge at the largest sway', () => {
+  const r = POWER.r;
+  const inradius = r * Math.cos(Math.PI / 6);
+  const k = r * FORK.scale;
+  for (const pts of FORK.lines) {
+    for (const [x, y] of pts) {
+      const reach = Math.hypot(x * k, y * k) + FORK.width / 2;
+      assert.ok(reach <= inradius - 3.5 / 2 - 1.5, `fork point reaches ${reach.toFixed(2)} of ${inradius.toFixed(2)}`);
+    }
+  }
+});
+
+test('the edge rails are soft and the canvas pixel ratio is capped', () => {
+  assert.ok(EDGE.rail < 0.5 && EDGE.width <= 3);
+  assert.equal(MAX_DPR, 2);
+});
+
+test('player-facing text has no em dashes, semicolons or colons inside sentences', () => {
+  const html = read('index.html');
+  const visible = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, (m) => m.replace(/<[^>]+>/g, ' '))
+    .replace(/<span class="tally-colon"[^>]*>:<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
+  const labels = [...html.matchAll(/(?:aria-label|title|content)="([^"]*)"/g)].map((m) => m[1]).filter((v) => !/^(width|#)/.test(v));
+  const sources = [visible, ...labels, ...LEVELS.flatMap((l) => [l.name, l.hint]), ...GUIDED.flatMap((l) => [l.name, l.hint, ...l.goal]), ...Object.values(PRESET_NOTES),
+    ...OUTFITS.flatMap((o) => Object.values(outfitOption(o, { stars: 0, wins: 0 })).filter((v) => typeof v === 'string'))];
+  for (const [key, rule] of Object.entries(SETUP_RULES)) for (const draft of [{ holeCount: 0, powerUps: false }, { holeCount: 0, powerUps: true }, { holeCount: 3, powerUps: true, gobblerMove: 'off' }]) { const why = rule.needs(clampSetup(draft)); if (why) sources.push(why); }
+  const main = read('src/main.js');
+  for (const m of main.matchAll(/(?:toast|flash|textContent = )\(?\s*(['`])((?:(?!\1).)+)\1/g)) sources.push(m[2]);
+  for (const text of sources) {
+    assert.ok(!/\u2014/.test(text), `em dash in "${text}"`);
+    assert.ok(!/;/.test(text), `semicolon in "${text}"`);
+    assert.ok(!/[A-Za-z0-9)]: +[A-Za-z]/.test(text), `colon inside a sentence in "${text}"`);
+  }
 });

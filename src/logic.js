@@ -52,9 +52,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
   tapGuide: true,
   tiltSteer: false,
   outfit: 'none',
+  reduceMotion: null,
+  palette: 'standard',
+  guided: false,
 });
+export const PALETTES = ['standard', 'safe'];
 export const BOARD_KEYS = Object.keys(BOARD_SPEC);
-const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer'];
+const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer', 'guided'];
 
 export const AI_LEVELS = {
   easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55, variants: 1 },
@@ -105,6 +109,8 @@ export function clampSettings(raw) {
   const tilt = Number(src.neutralTilt);
   out.neutralTilt = Number.isFinite(tilt) ? clamp(tilt, -60, 60) : 0;
   out.outfit = typeof src.outfit === 'string' && /^[a-z]{1,20}$/.test(src.outfit) ? src.outfit : 'none';
+  out.reduceMotion = typeof src.reduceMotion === 'boolean' ? src.reduceMotion : null;
+  out.palette = PALETTES.includes(src.palette) ? src.palette : 'standard';
   return out;
 }
 
@@ -678,9 +684,25 @@ export function recordDaily(store, date, entry) {
   return { ...safe, [date]: { result: entry.result, score: entry.score, rounds: entry.rounds, bonks: entry.bonks } };
 }
 
-/** Copyable one-line result for a daily attempt. */
-export const dailyShare = (date, e) =>
-  `Wiggle Bonk Daily ${date}: ${e.result === 'win' ? 'beat the bots' : 'lost to the bots'} ${e.score} in ${e.rounds} round${e.rounds === 1 ? '' : 's'} with ${e.bonks} bonk${e.bonks === 1 ? '' : 's'}.`;
+export const SHARE_TILES = Object.freeze({ won: '🟩', lost: '🟥', bonk: '💥', spare: '⬜' });
+
+/** One emoji row per round: the round result, then a burst per enemy blip you bonked and a blank per blip left standing. */
+export function shareGrid(log, blips) {
+  if (!Array.isArray(log) || !log.length) return [];
+  const width = clamp(Math.round(Number(blips) || 0), 1, BOARD_SPEC.baseCount.max);
+  return log.map((r) => {
+    const bonks = clamp(Math.round(Number(r?.bonks) || 0), 0, width);
+    return (r?.won ? SHARE_TILES.won : SHARE_TILES.lost) + SHARE_TILES.bonk.repeat(bonks) + SHARE_TILES.spare.repeat(width - bonks);
+  });
+}
+
+/** Copyable result for a daily attempt: a title line, the score line and, when the rounds were logged, an emoji grid. */
+export function dailyShare(date, e) {
+  const score = `${e.result === 'win' ? 'Beat the bots' : 'Lost to the bots'} ${e.score} in ${e.rounds} round${e.rounds === 1 ? '' : 's'}`;
+  const grid = shareGrid(e.log, e.blips);
+  const tail = grid.length ? grid : [`${e.bonks} bonk${e.bonks === 1 ? '' : 's'}`];
+  return [`Wiggle Bonk Daily ${date}`, score, ...tail].join('\n');
+}
 
 const dailyStore = (store) => (store && typeof store === 'object' ? store : {});
 
@@ -713,6 +735,35 @@ export function dailyRunAction(run, { now, me, today }) {
   if (run.date !== today) return 'expire';
   if (run.owner !== me && now - (Number(run.beat) || 0) < DAILY_RUN.staleMs) return 'busy';
   return 'resume';
+}
+
+export const RUN_MODES = Object.freeze(['ai', 'pvp', 'daily']);
+
+/** True when a saved match has everything a resume reads: match tally and history, setup, match seed and the round's seed, turn side and turn count. */
+export function validRun(run) {
+  const m = run.match;
+  const r = run.round;
+  return Boolean(m && typeof m === 'object' && m.wins && typeof m.wins === 'object' && Array.isArray(m.history) && Number.isFinite(m.toWin) && Number.isFinite(m.rounds)
+    && run.setup && typeof run.setup === 'object' && Number.isFinite(run.matchSeed)
+    && r && typeof r === 'object' && Number.isFinite(r.seed) && Number.isFinite(r.turnCount) && SIDES.includes(r.turnSide)
+    && (r.world === null || (r.world && typeof r.world === 'object' && r.world.bases && Array.isArray(r.world.holes))));
+}
+
+/** What boot should do with any saved match in progress: daily runs follow dailyRunAction, other matches resume unless a live tab owns them. */
+export function runAction(run, ctx) {
+  if (!run || typeof run !== 'object' || !run.match) return 'none';
+  const mode = run.mode ?? 'daily';
+  if (!RUN_MODES.includes(mode) || !validRun(run)) return 'invalid';
+  if (mode === 'daily') return dailyRunAction(run, ctx);
+  if (run.owner !== ctx.me && ctx.now - (Number(run.beat) || 0) < DAILY_RUN.staleMs) return 'busy';
+  return 'resume';
+}
+
+/** Gobblers within margin of any tip of a tracing turn, for a gentle warning cue. */
+export function nearGobblers(world, turn, margin) {
+  if (!turn || turn.phase !== 'trace') return [];
+  const tips = [tipOf(turn), ...(turn.twin ? [tipOf(turn.twin)] : [])];
+  return holesAt(world, turn).flatMap((h, i) => (i !== turn.phased && tips.some((t) => dist(h, t) <= h.r + HOLE_REACH + margin) ? [i] : []));
 }
 
 /** Marks attempts in progress as abandoned, except the date whose run can still be resumed or is owned by another tab. */

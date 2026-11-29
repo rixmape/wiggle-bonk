@@ -24,6 +24,18 @@ export const THEME_TERRAIN = Object.freeze({
 
 export const TERRAIN = THEME_TERRAIN.meadow;
 
+/** Meadow tints for the colour-blind-safe look: warm orange for the opponent's band and cool sky blue for yours, matching the team colours. */
+export const SAFE_MEADOWS = Object.freeze({
+  meadowFoe: '#fde7c8', meadowFoeDeep: '#f8d5a6', meadowFoeBank: '#e2ac63',
+  meadowYou: '#d9edfb', meadowYouDeep: '#bcdcf3', meadowYouBank: '#80bbe2',
+});
+
+/** Terrain colours of a theme for a team colour look. */
+export const terrainFor = (theme, palette = 'standard') => {
+  const T = THEME_TERRAIN[theme] ?? THEME_TERRAIN.meadow;
+  return palette === 'safe' ? { ...T, ...SAFE_MEADOWS } : T;
+};
+
 export const BANDS = Object.freeze({
   enemy: { top: ZONES.enemy.top - 16, bottom: ZONES.enemy.bottom + 14 },
   holes: { top: ZONES.holes.top - 10, bottom: ZONES.holes.bottom + 10 },

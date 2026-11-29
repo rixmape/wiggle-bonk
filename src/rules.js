@@ -1,7 +1,7 @@
 /** Central rules table: match setup options, what each option and feature depends on, friendly reasons, effective setups per mode, unlocks and Back navigation. */
 import { DIFFICULTIES, THEMES, SPEEDS, MOVES, POWER_KINDS, BOARD_SPEC, ROUND_CHOICES, dailySeed } from './logic.js';
 
-export const MODES = ['ai', 'pvp', 'daily', 'campaign', 'demo'];
+export const MODES = ['ai', 'pvp', 'daily', 'campaign', 'guided', 'demo'];
 export const BOT_MODES = new Set(['ai', 'daily', 'demo']);
 export const SETUP_MODES = ['ai', 'pvp', 'daily'];
 
@@ -26,6 +26,7 @@ const OFF = Object.freeze({ gobblerMove: 'off', powerUps: false, shield: false, 
 const LOCKS = Object.freeze({
   daily: 'The Daily Board is the same for everyone today, so its setup is fixed.',
   campaign: 'Each puzzle brings its own setup.',
+  guided: 'The warm-up brings its own setup.',
   demo: 'The demo picks its own setup.',
 });
 
@@ -100,6 +101,50 @@ export function settingOption(key, settings) {
   return { offered: true, enabled: !reason, reason };
 }
 
+/** One-tap setups shown first on the setup screen. They leave the board theme alone. */
+export const PRESETS = Object.freeze({
+  easy: Object.freeze({ difficulty: 'easy', rounds: 3, tracerSpeed: 'slow', gobblerMove: 'off', holeCount: 4, holeSize: 12, baseCount: 4, baseSize: 28, powerUps: true, shield: true, split: true, freeze: true }),
+  medium: Object.freeze({ difficulty: 'medium', rounds: 5, tracerSpeed: 'normal', gobblerMove: 'off', holeCount: 7, holeSize: 14, baseCount: 4, baseSize: 24, powerUps: true, shield: true, split: true, freeze: true }),
+  hard: Object.freeze({ difficulty: 'hard', rounds: 5, tracerSpeed: 'fast', gobblerMove: 'slow', holeCount: 10, holeSize: 16, baseCount: 4, baseSize: 20, powerUps: true, shield: true, split: true, freeze: true }),
+});
+export const PRESET_NAMES = Object.freeze(Object.keys(PRESETS));
+export const PRESET_CHOICES = Object.freeze([...PRESET_NAMES, 'custom']);
+export const PRESET_NOTES = Object.freeze({
+  easy: 'Slow line, few gobblers, chunky blips and sleepy bots. Best of 3.',
+  medium: 'The classic mix. Best of 5.',
+  hard: 'Zoomy line, lots of wandering gobblers, small blips and sharp bots.',
+  custom: 'Your own mix. Change anything below.',
+});
+
+const presetKeys = (mode) => Object.keys(PRESETS.medium).filter((k) => k !== 'difficulty' || BOT_MODES.has(mode));
+
+/** The preset a draft matches for a mode, or custom. Bot brains only count against bots, and the theme never counts. */
+export function presetOf(draft, mode = 'ai') {
+  const s = clampSetup(draft);
+  return PRESET_NAMES.find((name) => presetKeys(mode).every((k) => s[k] === PRESETS[name][k])) ?? 'custom';
+}
+
+/** One mode's saved setup choice: a preset or custom, the custom mix, and the board theme. */
+export function clampSetupEntry(raw, mode) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const custom = clampSetup(src.custom);
+  return { preset: PRESET_CHOICES.includes(src.preset) ? src.preset : presetOf(custom, mode), custom, theme: clampSetup({ theme: src.theme ?? src.custom?.theme }).theme };
+}
+
+/** Saved setups for every setup mode from the current store, else migrated from the older per-mode drafts or legacy settings; never throws. */
+export function migrateSetups(stored, legacyDrafts = null, legacySettings = null) {
+  const out = {};
+  for (const mode of ['ai', 'pvp']) {
+    if (stored && typeof stored === 'object' && stored.version === 2) { out[mode] = clampSetupEntry(stored[mode], mode); continue; }
+    const old = clampSetup(legacyDrafts?.[mode] ?? legacySettings ?? DEFAULT_SETUP);
+    out[mode] = { preset: presetOf(old, mode), custom: old, theme: old.theme };
+  }
+  return { version: 2, ...out };
+}
+
+/** The draft a saved setup entry plays with. */
+export const draftFor = (entry) => clampSetup({ ...(entry.preset === 'custom' ? entry.custom : PRESETS[entry.preset] ?? PRESETS.medium), theme: entry.theme });
+
 /** Setup with every unmet dependency switched off, so nothing unavailable can take effect. */
 export function applyNeeds(draft) {
   let s = clampSetup(draft);
@@ -117,7 +162,7 @@ export function dailySetup(date) {
 
 /** Setup a match really plays with: daily and campaign bring their own, bot brains only count against bots, and unmet needs are switched off. */
 export function effectiveSetup(mode, draft, fixed = null) {
-  if (mode === 'daily' || mode === 'campaign' || mode === 'demo') return applyNeeds({ ...DEFAULT_SETUP, ...(fixed ?? {}) });
+  if (mode === 'daily' || mode === 'campaign' || mode === 'guided' || mode === 'demo') return applyNeeds({ ...DEFAULT_SETUP, ...(fixed ?? {}) });
   const s = applyNeeds(draft);
   return BOT_MODES.has(mode) ? s : { ...s, difficulty: DEFAULT_SETUP.difficulty };
 }
@@ -171,10 +216,10 @@ export function backTarget(state, ctx = {}) {
     case 'tutorial': return ctx.tutReturn === 'settings' ? 'settings' : 'menu';
     case 'calibrate': return ctx.calibReturn === 'settings' ? 'settings' : 'menu';
     case 'settings': case 'setup': case 'campaign': case 'wardrobe': return 'menu';
-    case 'place': return ctx.freshMatch ? (ctx.mode === 'campaign' ? 'campaign' : 'setup') : 'paused';
+    case 'place': return ctx.freshMatch ? (ctx.mode === 'campaign' ? 'campaign' : ctx.mode === 'guided' ? 'menu' : 'setup') : 'paused';
     case 'paused': return 'resume';
     case 'over': return 'menu';
-    case 'levelover': return 'campaign';
+    case 'levelover': return ctx.mode === 'guided' ? 'menu' : 'campaign';
     default: throw new Error(`no back rule for ${state}`);
   }
 }

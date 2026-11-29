@@ -62,10 +62,11 @@ async function capture(vp) {
     await back();
 
     await c.click('#play-ai');
+    await setSetup(c, { preset: 'medium' });
+    await shot('05-setup-presets', 700);
     await setSetup(c, { holeCount: 7, powerUps: true, gobblerMove: 'off' });
-    await shot('05-setup-bots', 700);
-    await c.evaluate("document.getElementById('setup').scrollTop = 99999; true");
-    await shot('06-setup-power-ups', 500);
+    await c.evaluate("document.getElementById('custom').open = true; document.getElementById('setup').scrollTop = 99999; true");
+    await shot('06-setup-custom', 500);
     await back();
     await c.click('#play-daily');
     await shot('07-setup-daily', 700);
@@ -123,11 +124,11 @@ async function capture(vp) {
     await c.click('#shuffle-btn');
     await c.click('#ready-btn');
     await shot('17-handoff', 700);
-    await c.click('#handoff-go');
+    await c.click('#handoff');
     await c.click('#shuffle-btn');
     await shot('18-p2-placement', 500);
     await c.click('#ready-btn');
-    await c.click('#handoff-go');
+    await c.click('#handoff');
     await waitState(c, 'select');
     await c.click('#pause-btn');
     await shot('19-pause', 600);
@@ -166,6 +167,23 @@ async function capture(vp) {
     if (await steerUntilTouching(c)) await bonk(c);
     await waitState(c, 'levelover', 8000);
     await shot('24-puzzle-cleared', 900);
+
+    await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+    await c.click('#play-ai');
+    await waitState(c, 'select');
+    await sleep(2400);
+    await shot('27-guided-warm-up', 300);
+    await pickLauncher(c);
+    await waitState(c, 'aim');
+    await shot('28-guided-steer-hint', 250);
+
+    await fresh(c, base, '?seed=18', { ...seen, palette: 'safe' });
+    await c.click('#play-ai');
+    await c.click('#start-btn');
+    await c.click('#shuffle-btn');
+    await c.click('#ready-btn');
+    await waitState(c, 'select');
+    await shot('29-colour-blind-colours', 2600);
 
     await fresh(c, base, '?seed=2&demo&speed=60', seen);
     await c.waitFor('document.body.dataset.state === "ai" && window.wiggleBonk.snapshot().turn', 8000);

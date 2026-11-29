@@ -5,9 +5,14 @@ export const state = (c) => c.evaluate('document.body.dataset.state');
 export const snap = (c) => c.evaluate('window.wiggleBonk.snapshot()');
 export const toScreen = (c, p) => c.evaluate(`window.wiggleBonk.toScreen(${p.x}, ${p.y})`);
 
+/** Loads the game with only the given settings stored. The previous page is left first so it cannot write a saved match back after the wipe, and the history entry before the game boots with the same settings. */
 export async function fresh(c, base, query = '', stored = null) {
-  await c.navigate(`${base}${query}`);
+  await c.navigate('about:blank');
+  await c.send('Storage.clearDataForOrigin', { origin: new URL(base).origin, storageTypes: 'local_storage' });
+  await c.navigate(`${base}${query}${query ? '&' : '?'}fresh`);
   await c.evaluate(`localStorage.clear(); ${stored ? `localStorage.setItem('wiggle-bonk.settings.v1', ${JSON.stringify(JSON.stringify(stored))});` : ''} true`);
+  await c.send('Page.reload');
+  await sleep(600);
   await c.navigate(`${base}${query}`);
   await c.waitFor('document.body.dataset.state !== "boot"');
 }

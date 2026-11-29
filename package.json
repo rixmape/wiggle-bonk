@@ -7,6 +7,7 @@
     "test": "node --test tests/*.test.js",
     "serve": "python3 -m http.server 8080",
     "shots": "env -u TMPDIR node tests/screenshots.mjs http://localhost:8080/ docs/screenshots",
-    "hashes": "node tests/hash-assets.mjs"
+    "hashes": "node tests/hash-assets.mjs",
+    "perf": "env -u TMPDIR node tests/perf.mjs http://localhost:8080/ docs/perf"
   }
 }
