@@ -1953,6 +1953,19 @@ try {
     await c.click('#quit-btn');
   });
 
+  await check('the canvas backing store tracks the #app box when it changes without a window resize', async () => {
+    const fits = "(() => { const a = document.getElementById('app'), g = document.getElementById('game'), r = devicePixelRatio; return Math.abs(g.width - Math.round(a.clientWidth * r)) <= 1 && Math.abs(g.height - Math.round(a.clientHeight * r)) <= 1 ? 'ok' : JSON.stringify([g.width, g.height, a.clientWidth, a.clientHeight, r]); })()";
+    await c.evaluate("document.getElementById('app').style.height = '200px'; true");
+    await sleep(150);
+    const squeezed = await c.evaluate(fits);
+    await c.evaluate("document.getElementById('app').style.height = ''; true");
+    await sleep(150);
+    const restored = await c.evaluate(fits);
+    await setViewport(c, { width: 200, height: 120 });
+    await setViewport(c, { width: 390, height: 844 });
+    const grown = await c.evaluate(fits);
+    expect(squeezed === 'ok' && restored === 'ok' && grown === 'ok', JSON.stringify({ squeezed, restored, grown }));
+  });
   await check('no page errors', async () => { expect(c.errors.length === 0, c.errors.join('\n')); });
 } finally {
   await c.close();

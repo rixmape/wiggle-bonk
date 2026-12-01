@@ -1779,7 +1779,26 @@ function resize() {
   for (const id of ['settings', 'setup']) if (app.state === id) scrolled($(id));
   $('rotate').hidden = !(window.innerWidth > window.innerHeight * 1.1 && 'ontouchstart' in window);
 }
-window.addEventListener('resize', resize);
+let resizeFrame = 0;
+let sizeKey = '';
+/** Coalesces size signals into at most one resize per frame, skipping frames where nothing changed. */
+function scheduleResize() {
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    const host = $('app');
+    const box = host.getBoundingClientRect();
+    const key = [host.clientWidth, host.clientHeight, box.left, box.top, globalThis.devicePixelRatio || 1, window.innerWidth > window.innerHeight].join();
+    if (key === sizeKey) return;
+    sizeKey = key;
+    resize();
+  });
+}
+window.addEventListener('resize', scheduleResize);
+window.addEventListener('orientationchange', scheduleResize);
+window.addEventListener('pageshow', scheduleResize);
+window.visualViewport?.addEventListener('resize', scheduleResize);
+if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleResize).observe($('app'));
 let densityQuery = null;
 /** Re-renders when the device pixel ratio changes without a resize, such as moving to another screen or zooming. */
 function watchDensity() {

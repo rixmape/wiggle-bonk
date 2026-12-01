@@ -1,8 +1,8 @@
 {
-  "cache": "wiggle-bonk-v20",
+  "cache": "wiggle-bonk-v21",
   "files": {
     "index.html": "030dd20fbe1e169d41fc9378ed50078d9b294eaf35a12ac955e989014fa92bff",
-    "src/main.js": "8fe460066bb6a35754a16cd3bd4a2f88ef4ec2186c4188a891724712b6fb7223",
+    "src/main.js": "2c8d2a3f4339015e3074e3f030c089e49a88c73fd66552be93a2868ff5dc437f",
     "src/logic.js": "af641474f79be62b62659ec70305243735d374fd23c0a6e87bef24b72fbc659a",
     "src/render.js": "b933cc012a6094b7dfe4334c8caad3f0be1754b2c7917aaf0a1402798fe816c3",
     "src/audio.js": "a8bc52cf764340a62e0ce082b9f369a8f41660173b8ea41dc58a56d7214ee8b2",

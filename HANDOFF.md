@@ -7,7 +7,8 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v20'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Service worker | `CACHE = 'wiggle-bonk-v21'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Canvas sizing | `scheduleResize` in `src/main.js` resizes the canvas once per frame from window, visualViewport, orientationchange, pageshow and a ResizeObserver on `#app`, for iOS WebViews that skip `resize`. |
 | Screenshots | `docs/screenshots/<W>x<H>/`, 29 screens per viewport, from `tests/screenshots.mjs`. They predate the How to play chooser, the restored cards, the Dodge choice bar, upright flipped icons and cap-trimmed text. `01-warm-up-calibrate-offer` is not captured yet. Regenerate with `npm run shots`. |
 | Power-ups | Shield, Split and Freeze are per-shot, not timed, so there is no duration ring. Dodge is armed on a blip and hidden from the opponent until it fires. Each has an on-board indicator (`docs/RULES.md`). |
 | Dodge to playtest | `DODGE` in `src/logic.js` (reach, hop, catch-up weight, grant threshold). Screenshots and frame-rate figures predate Dodge and the `arm` state. Arming is explicit: blip, then Left or Right, then Confirm (`beginArm`, `confirmArm` in `src/main.js`). |
