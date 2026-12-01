@@ -74,6 +74,10 @@ b { font-weight: 900; }
 .btn-icon { flex: 0 0 auto; width: 48px; min-height: 48px; height: 48px; padding: 0; }
 .btn-icon svg, .icon-btn svg { width: max(24px, 50%); height: max(24px, 50%); display: block; margin: auto; overflow: visible; }
 .row > .btn-icon { flex: 0 0 auto; }
+.menu-icons { justify-content: center; gap: 14px; }
+.menu-icons .btn-icon { width: 60px; height: 60px; }
+.screen-calibrate .tut-count { text-align: center; }
+.screen-calibrate .head-spacer { width: 48px; }
 
 .card { background: var(--paper); border: var(--line) solid var(--ink); border-radius: var(--radius); box-shadow: 0 7px 0 var(--ink); }
 
@@ -233,13 +237,15 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border-radius: 
 @keyframes fall { from { transform: translateY(0) rotate(0deg); } to { transform: translateY(calc(100dvh + 60px)) rotate(var(--spin)); } }
 .screen-over .sheet { position: relative; z-index: 1; }
 .sheet p { margin: 0; font-size: 19px; }
-.over-blip { width: 92px; height: 92px; box-sizing: border-box; align-self: center; margin-top: -54px; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 50%; box-shadow: 0 5px 0 var(--ink); animation: hop 1.2s var(--bounce) infinite; }
+.over-blip { width: 92px; height: 92px; box-sizing: border-box; align-self: center; margin-top: -54px; animation: hop 1.2s var(--bounce) infinite; }
 @keyframes sheet-in { from { transform: translateY(40px) scale(.9); opacity: 0; } }
 
 .hud { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: max(6px, env(safe-area-inset-top)) 8px 0; pointer-events: none; }
 .score { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 14px; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 999px; box-shadow: 0 4px 0 var(--ink); font: 800 18px var(--display); }
 .score b { font: 900 24px var(--body); }
 .score-name { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
+.score-them .score-name { margin-left: auto; align-items: flex-end; text-align: right; }
+.score-you .score-name { margin-right: auto; align-items: flex-start; text-align: left; }
 .pips { display: flex; gap: 4px; margin-top: 2px; }
 .pips i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paper); }
 .pips i.won { background: var(--sun); }

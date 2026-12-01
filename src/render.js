@@ -28,9 +28,6 @@ const FONT = '"Baloo 2", "Nunito", ui-rounded, system-ui, sans-serif';
 const TAU = Math.PI * 2;
 const PROPS = terrainProps();
 const EXT = 400;
-const RAIL = 3;
-/** Soft side-edge rails: a thin ink line at reduced opacity with faint paper ticks. */
-export const EDGE = Object.freeze({ rail: 0.38, ticks: 0.55, width: RAIL });
 const OVERSCAN = 14;
 const COMET_TAIL = 9;
 const HUD_TOP = 72;
@@ -185,9 +182,10 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.restore();
   }
 
-  function knockedOut(b, side, flip) {
+  function knockedOut(b, side, flip, alpha = 1) {
     stats.puddles.push(TEAM_SHAPE[side]);
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(b.x, b.y);
     if (flip) ctx.rotate(Math.PI);
     if (sprite) sprite(`ko|${side}|${b.r}|${colors.team[side]}`, b.r * 2.1, (p) => p.knockedOutBody(side, b.r));
@@ -195,18 +193,10 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.restore();
   }
 
-  /** A defeated blip, tipped over and squashed, greyed, with dizzy eyes, a plaster and circling stars. */
+  /** A bonked blip in its live pose, greyed, with cross eyes and a flat mouth. */
   function knockedOutBody(side, r) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.82, r * 1.05, r * 0.24, 0, 0, TAU);
-    ctx.fillStyle = 'rgba(34,17,77,0.2)';
-    ctx.fill();
-    ctx.save();
-    ctx.translate(0, r * 0.18);
-    ctx.rotate(side === 'player' ? -0.5 : 0.5);
-    ctx.scale(1.08, 0.8);
     topper(side, r, muted(side === 'player' ? '#7be27b' : PALETTE.sun));
     body(side, r);
     ctx.fillStyle = muted(colors.team[side]);
@@ -214,53 +204,20 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.lineWidth = 3;
     ctx.strokeStyle = PALETTE.ink;
     ctx.stroke();
+    const k = r * 0.13;
     ctx.beginPath();
-    ctx.ellipse(-r * 0.42, -r * 0.45, r * 0.26, r * 0.14, -0.6, 0, TAU);
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.fill();
-    const eyeR = r * 0.27;
     for (const sx of [-1, 1]) {
-      const ex = sx * r * 0.34;
-      const ey = -r * 0.06;
-      circle(ex, ey, eyeR);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.stroke();
-      ctx.beginPath();
-      for (let k = 0; k <= 24; k++) {
-        const a = sx * (k / 24) * 3.2 * Math.PI;
-        const rr = eyeR * 0.78 * (k / 24);
-        ctx.lineTo(ex + Math.cos(a) * rr, ey + Math.sin(a) * rr);
-      }
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+      const ex = sx * r * 0.33;
+      const ey = -r * 0.08;
+      ctx.moveTo(ex - k, ey - k);
+      ctx.lineTo(ex + k, ey + k);
+      ctx.moveTo(ex + k, ey - k);
+      ctx.lineTo(ex - k, ey + k);
     }
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.24, r * 0.4);
-    for (let k = 1; k <= 4; k++) ctx.quadraticCurveTo(-r * 0.24 + (k - 0.5) * r * 0.12, r * (k % 2 ? 0.3 : 0.5), -r * 0.24 + k * r * 0.12, r * 0.4);
-    ctx.lineWidth = 2.2;
+    ctx.moveTo(-r * 0.18, r * 0.36);
+    ctx.lineTo(r * 0.18, r * 0.36);
+    ctx.lineWidth = 2.4;
     ctx.stroke();
-    ctx.save();
-    ctx.translate(r * 0.42, -r * 0.7);
-    ctx.rotate(0.5);
-    for (const turn of [0, Math.PI / 2]) {
-      ctx.save();
-      ctx.rotate(turn);
-      ctx.beginPath();
-      ctx.roundRect(-r * 0.3, -r * 0.1, r * 0.6, r * 0.2, r * 0.1);
-      ctx.fillStyle = PALETTE.paper;
-      ctx.fill();
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.fillStyle = PALETTE.ink;
-    for (const [dx, dy] of [[-0.05, -0.05], [0.05, 0.05]]) { circle(dx * r, dy * r, Math.max(0.8, r * 0.03)); ctx.fill(); }
-    ctx.restore();
-    ctx.restore();
-    for (const [x, y, k, rot] of [[-0.75, -1.35, 0.3, 0.2], [0.05, -1.62, 0.24, -0.3], [0.8, -1.3, 0.27, 0.5]]) star(x * r, y * r, k * r, rot);
   }
 
   function muted(hex) {
@@ -296,7 +253,7 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
 
   function blip(b, i, side, t, ta, opts) {
     const { look, glow, guide, selectable, cursor, lifted, invalid, flip, wear } = opts;
-    if (!b.alive) { knockedOut(b, side, flip); return; }
+    if (!b.alive) return;
     stats.shapes[side] = TEAM_SHAPE[side];
     ctx.save();
     const bob = Math.sin(ta * 3 + i * 1.3) * 1.6 - (selectable ? Math.abs(Math.sin(ta * 6 + i)) * 5 : 0) - (lifted ? 8 : 0);
@@ -811,20 +768,6 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
       }
       c.fill();
     }
-    c.fillStyle = 'rgba(34,17,77,0.10)';
-    c.fillRect(-EXT, -EXT, EXT, H + 2 * EXT);
-    c.fillRect(W, -EXT, EXT, H + 2 * EXT);
-    for (const x0 of [-RAIL, W]) {
-      c.globalAlpha = EDGE.rail;
-      c.fillStyle = PALETTE.ink;
-      c.fillRect(x0, -EXT, RAIL, H + 2 * EXT);
-      c.globalAlpha = EDGE.ticks;
-      c.fillStyle = PALETTE.paper;
-      c.beginPath();
-      for (let y = -EXT; y < H + EXT; y += 18) c.rect(x0 + 1, y, RAIL - 2, 9);
-      c.fill();
-    }
-    c.globalAlpha = 1;
   }
 
   function terrainLayer(theme) {
@@ -1076,8 +1019,13 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     if (turn.twin) comet(turn.twin, turn.side, t, turn.shield);
   }
 
-  function particles(list) {
+  function particles(list, flip) {
     for (const p of list) {
+      if (p.kind === 'ko') {
+        mark(p.x, p.y - 4, p.r * 2.45 + 14);
+        paint.knockedOut(p, p.side, flip, Math.min(1, p.life / (p.max * 0.6)));
+        continue;
+      }
       mark(p.x, p.y, p.size * 1.7 + 2);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max * 1.5));
@@ -1234,7 +1182,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     }
     if (turn) cometTurn(turn, t);
     for (const [b, i, side, opts] of top) { paint.blip(b, i, side, t, ta, opts); stats.faceOnTop = true; }
-    particles(scene.particles ?? []);
+    particles(scene.particles ?? [], flip);
     for (const l of labels) { label(l.text, l.p, flip); stats.labels += 1; }
     stats.dirtyArea = Math.round(dirty.reduce((a, [, , w, h]) => a + w * h, 0) / (canvas.width * canvas.height) * 100);
   }

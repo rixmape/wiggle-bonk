@@ -1,4 +1,4 @@
-const CACHE = 'wiggle-bonk-v14';
+const CACHE = 'wiggle-bonk-v15';
 const ASSETS = ['./', 'index.html', 'src/main.js', 'src/logic.js', 'src/render.js', 'src/audio.js', 'src/tilt.js', 'src/terrain.js', 'src/rules.js', 'src/campaign.js', 'src/wardrobe.js', 'src/styles.css', 'manifest.webmanifest', 'icon.svg'];
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@700;800;900&display=swap';
 const NETWORK_TIMEOUT_MS = 3000;

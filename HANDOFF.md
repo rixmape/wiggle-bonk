@@ -7,19 +7,19 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v14'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Service worker | `CACHE = 'wiggle-bonk-v15'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
 | Screenshots | `docs/screenshots/<W>x<H>/`, 34 screens per viewport, from `tests/screenshots.mjs` |
 | Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
-| Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, tilt and calibration, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
+| Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, tilt as default steering, tap-anywhere bonk, the four-step calibration and its sensitivity formula, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
 | Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
 
 ## Verification
 
 | Figure | Value | Source |
 |---|---|---|
-| Unit tests | 98 pass, 0 fail, two consecutive runs | `node --test tests/*.test.js` via `./check.sh`, 2026-11-29, demiurge |
-| Browser checks | 67 pass, 0 fail, two consecutive runs | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-11-29, demiurge |
-| Layout | Zero layout issues on 34 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8091/ docs/screenshots`, 2026-11-29, demiurge |
+| Unit tests | 99 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
+| Browser checks | 68 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
+| Layout | Zero layout issues on 34 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
 | Frame rate | See `docs/perf/RESULTS.md` | `tests/perf.mjs`, 2026-11-29, demiurge |
 | Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |
 | AI hit and gobble rates per turn | Easy 0.29 and 0.32, Medium 0.47 and 0.18, Hard 0.73 and 0.07 (400 seeded turns each, default board) | `tests/logic.test.js`, `tests/mechanics.test.js` |
@@ -43,7 +43,7 @@ Every key, what it holds and how it migrates is listed once, in `docs/RULES.md` 
 | `src/main.js` | Browser shell. Screens, Back and history, input, storage, setup, match, warm-up and puzzle flow, resume, frame loop. `?dpr=N` overrides the pixel-ratio cap for profiling. |
 | `src/render.js` | Single-canvas renderer with an offscreen terrain layer, dirty-box restores and cached sprites. The one drawing of blips, knocked-out blips, power-up badges and the comet. Menus, results and the tutorial paint their blip avatars and power-up badges with `drawBlipPreview` and `drawPowerPreview`. |
 | `src/audio.js` | WebAudio effects and vibration |
-| `src/tilt.js` | Pure tilt maths |
+| `src/tilt.js` | Pure tilt maths, including calibrated sensitivity from lean range |
 | `src/styles.css` | Tokens and screen styles |
 | `tests/*.test.js` | Unit tests |
 | `tests/browser.mjs` | Headless Chrome flows, including a deterministic performance check |

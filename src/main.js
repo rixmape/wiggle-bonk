@@ -21,6 +21,7 @@ const SCREENS = {
   handoff: 'handoff', paused: 'pause', round: 'round', over: 'over', levelover: 'levelover',
 };
 const RESOLVE_TIME = 1.35;
+const KO_FADE = 1.1;
 const AI_THINK = 0.75;
 const DEMO_ROUND_PAUSE = 1.2;
 const CONFETTI_PIECES = 36;
@@ -226,7 +227,8 @@ function setPill(el, line) {
 function bonkLabel() {
   const armed = L.tapArmed(app.turn);
   if (app.flash && app.flash.until > app.t && !(app.turn && L.tapTarget(app.turn) >= 0)) return { text: app.flash.text, cls: 'slow', armed };
-  if (!armed) return { text: touchDevice ? 'Hold a side to steer' : 'Steer', keys: !touchDevice, cls: '', armed };
+  if (!armed) return tiltSteering() ? { text: 'Tilt to steer', cls: '', armed } : { text: touchDevice ? 'Hold a side to steer' : 'Steer', keys: !touchDevice, cls: '', armed };
+  if (tiltSteering() && !(L.tapTarget(app.turn) >= 0 && settings.tapGuide)) return { text: 'Tap anywhere!', cls: '', armed };
   if (L.tapTarget(app.turn) >= 0 && settings.tapGuide) return { text: 'BONK NOW!', cls: 'hot', armed };
   return { text: 'BONK!', cls: '', armed };
 }
@@ -508,6 +510,13 @@ function puff(at) {
   }
 }
 
+function knockOut(side, indices) {
+  for (const i of indices) {
+    const b = app.world.bases[side][i];
+    app.particles.push({ kind: 'ko', side, x: b.x, y: b.y, r: b.r, vx: 0, vy: 0, rot: 0, vr: 0, size: b.r, life: KO_FADE, max: KO_FADE, float: true });
+  }
+}
+
 function resolveLine(outcome, side) {
   const who = sideName(side);
   if (outcome.kind === 'hit') return vsBots() && side === 'enemy' ? 'The bots bonked one of yours!' : puzzleMode() ? 'Bonked a blip!' : `${who} bonked a blip!`;
@@ -532,6 +541,7 @@ function resolve() {
     juice.sfx.hit();
     app.shake = motionCalm() ? 0 : 1;
     app.shakePeak = app.shake;
+    knockOut(L.opponent(side), outcome.indices);
     burst(outcome.at, [PALETTE.sun, side === 'player' ? PALETTE.melon : PALETTE.mint, PALETTE.paper, PALETTE.grape], 46);
     toast(victimIsViewer ? 'OUCH!' : 'BONK!', victimIsViewer ? 'ouch' : 'hit');
   } else {
@@ -846,7 +856,7 @@ function render() {
       renderer.draw(sceneNow());
     }
   }
-  const hint = app.state === 'aim' && app.t < app.steerHintUntil;
+  const hint = app.state === 'aim' && app.t < app.steerHintUntil && !tiltSteering();
   setHidden($('steer-hint'), !hint);
   if (hint) {
     const box = $('app').getBoundingClientRect();
@@ -877,7 +887,7 @@ function onPress(p, pointerId, clientX) {
     const own = app.world.bases[app.turnSide];
     const i = L.baseAt(own.map((b) => (b.alive ? b : { ...b, r: -999 })), p, 22);
     if (i >= 0) launch(i);
-  } else if (app.state === 'aim') {
+  } else if (app.state === 'aim' && !tiltSteering()) {
     fieldTouches.set(pointerId, fieldHalf(clientX));
     canvas.setPointerCapture?.(pointerId);
   }
@@ -926,6 +936,11 @@ for (const type of ['input', 'change', 'click']) document.addEventListener(type,
 document.addEventListener('click', (e) => { if (e.target.closest('.btn, .icon-btn')) juice.sfx.click(); });
 
 $('bonk-btn').addEventListener('pointerdown', (e) => { e.preventDefault(); humanTap(); });
+document.addEventListener('pointerdown', (e) => {
+  if (app.state !== 'aim' || !tiltSteering() || e.target.closest?.('button, a, input, label')) return;
+  e.preventDefault();
+  humanTap();
+});
 $('bonk-btn').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); humanTap(); } });
 $('bonk-btn').addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1020,7 +1035,7 @@ function goBack() {
   const target = R.backTarget(app.state, backContext());
   if (!target) return;
   if (app.state === 'tutorial') { settings = { ...settings, tutorialSeen: true }; saveSettings(); }
-  if (app.state === 'calibrate') { settings = { ...settings, calibrated: true }; saveSettings(); }
+  if (app.state === 'calibrate') { calib = null; settings = { ...settings, calibrated: true }; saveSettings(); }
   if (target === 'menu') toMenu();
   else if (target === 'settings') openSettings();
   else if (target === 'setup') { leaveMatch(); openSetup(puzzleMode() || app.mode === 'demo' ? 'ai' : app.mode); }
@@ -1467,7 +1482,7 @@ function openTutorial(returnTo) {
 function finishTutorial() {
   settings = { ...settings, tutorialSeen: true };
   saveSettings();
-  if (R.settingOption('calibrate', settings).enabled && !settings.calibrated) openCalibrate(app.tutReturn);
+  if (R.settingOption('calibrate', settings).enabled && !settings.calibrated && hasTilt()) openCalibrate(app.tutReturn);
   else if (app.tutReturn === 'settings') openSettings();
   else toMenu();
 }
@@ -1493,8 +1508,7 @@ function paintSettings() {
   const why = form.querySelector('[data-why-setting="tiltSensitivity"]');
   why.hidden = sens.enabled;
   why.textContent = sens.reason ?? '';
-  const calib = R.settingOption('calibrate', settings);
-  $('open-calibrate').hidden = !calib.offered;
+  $('open-calibrate').hidden = !R.settingOption('calibrate', settings).offered;
 }
 
 function readSettingsForm() {
@@ -1502,6 +1516,7 @@ function readSettingsForm() {
   const raw = { ...settings };
   if (R.settingOption('tiltSensitivity', settings).enabled) raw.tiltSensitivity = form.elements.tiltSensitivity.value;
   for (const name of TOGGLES) raw[name] = form.elements[name].checked;
+  if (raw.tiltSteer !== settings.tiltSteer) raw.tiltChosen = true;
   if (form.elements.reduceMotion.checked !== motionCalm()) raw.reduceMotion = form.elements.reduceMotion.checked;
   raw.palette = form.elements.palette.checked ? 'safe' : 'standard';
   settings = L.clampSettings(raw);
@@ -1533,56 +1548,106 @@ $('open-calibrate').addEventListener('click', async () => {
   openCalibrate('settings');
 });
 
+const CALIB_STEPS = {
+  neutral: { title: 'Comfy hold', text: 'Hold your phone the way you like to play.', go: 'Set' },
+  right: { title: 'Tilt right', text: 'Tilt right as far as feels easy and hold.', go: 'Set' },
+  left: { title: 'Tilt left', text: 'Now tilt left as far as feels easy and hold.', go: 'Set' },
+  test: { title: 'Try it', text: 'Full tilt steers fully.', go: 'Save' },
+};
+const CALIB_ORDER = Object.keys(CALIB_STEPS);
+const CALIB_SAMPLE_MS = 600;
 let calibOpenedAt = 0;
+let calib = null;
+
 function openCalibrate(returnTo) {
   app.calibReturn = returnTo;
   calibOpenedAt = performance.now();
-  $('calib-set').textContent = 'Set neutral';
-  $('calib-text').innerHTML = 'Hold your phone the way you like to play. Then tap <b>Set neutral</b>, and that angle means "straight ahead".';
+  calib = { step: 'neutral', neutral: settings.neutralTilt, right: 0, left: 0, sensitivity: settings.tiltSensitivity, noTilt: false };
+  paintCalibrate();
   setState('calibrate');
 }
 
+function paintCalibrate() {
+  const step = CALIB_STEPS[calib.step];
+  $('calib-count').textContent = `${CALIB_ORDER.indexOf(calib.step) + 1} / ${CALIB_ORDER.length}`;
+  $('calib-title').textContent = step.title;
+  $('calib-text').textContent = calib.step === 'test' ? `${step.text} Sensitivity ${calib.sensitivity.toFixed(1)}×` : step.text;
+  $('calib-set').textContent = step.go;
+  $('calib-skip').textContent = calib.step === 'test' ? 'Redo' : 'Skip';
+  $('calibrate').dataset.step = calib.step;
+}
+
+function calibOffset(lean) {
+  if (lean === null) return 0;
+  if (calib.step === 'test') return T.steerFromLean(lean, calib.neutral, calib.sensitivity);
+  const from = calib.step === 'neutral' ? settings.neutralTilt : calib.neutral;
+  return clamp((lean - from) / 30, -1, 1);
+}
+
 function refreshLevel() {
-  const lean = currentLean();
-  const offset = lean === null ? 0 : clamp((lean - settings.neutralTilt) / 30, -1, 1);
+  if (!calib) return;
   const width = $('level').clientWidth;
-  $('level-bubble').style.transform = `translateX(${offset * (width / 2 - 30)}px)`;
-  if (!hasTilt() && performance.now() - calibOpenedAt > 1500 && $('calib-set').textContent !== 'Got it') {
+  $('level-bubble').style.transform = `translateX(${calibOffset(currentLean()) * (width / 2 - 30)}px)`;
+  if (!hasTilt() && !calib.noTilt && performance.now() - calibOpenedAt > 1500) {
+    calib.noTilt = true;
     $('calib-text').textContent = touchDevice
-      ? 'No tilt reaching us. That happens without https or when motion access is off. No worries! Hold a side of the field to steer.'
-      : 'No tilt sensor found here. Steer with the arrow keys or hold a side of the field.';
+      ? 'No tilt reaching us. Motion access may be off or the page is not https. Hold a side of the field to steer.'
+      : 'No tilt sensor here. Steer with the arrow keys or hold a side of the field.';
     $('calib-set').textContent = 'Got it';
   }
 }
 
 function leaveCalibrate() {
+  calib = null;
   settings = { ...settings, calibrated: true };
   saveSettings();
   if (app.calibReturn === 'settings') openSettings(); else toMenu();
 }
 
-$('calib-skip').addEventListener('click', leaveCalibrate);
-$('calib-set').addEventListener('click', async () => {
-  await requestMotion();
-  if (app.state !== 'calibrate') return;
-  if (!hasTilt()) { leaveCalibrate(); return; }
+function lockCalibrate(locked) {
+  for (const b of [$('calib-set'), $('calib-skip'), ...$('calibrate').querySelectorAll('[data-back]')]) b.disabled = locked;
+}
+
+async function sampleLean() {
   const samples = [];
   const take = () => { const lean = currentLean(); if (lean !== null) samples.push(lean); };
   const timer = setInterval(take, 40);
-  $('calib-set').disabled = true;
-  $('calib-skip').disabled = true;
-  for (const b of $('calibrate').querySelectorAll('[data-back]')) b.disabled = true;
-  await new Promise((r) => setTimeout(r, 600));
+  lockCalibrate(true);
+  await new Promise((r) => setTimeout(r, CALIB_SAMPLE_MS));
   clearInterval(timer);
-  $('calib-set').disabled = false;
-  $('calib-skip').disabled = false;
-  for (const b of $('calibrate').querySelectorAll('[data-back]')) b.disabled = false;
-  if (app.state !== 'calibrate') return;
-  const avg = samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : currentLean() ?? 0;
-  settings = L.clampSettings({ ...settings, neutralTilt: avg });
+  lockCalibrate(false);
+  return samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : currentLean() ?? 0;
+}
+
+function saveCalibration() {
+  settings = L.clampSettings({ ...settings, neutralTilt: calib.neutral, tiltSensitivity: calib.sensitivity });
   saveSettings();
   toast('Locked in!', 'hit');
   leaveCalibrate();
+}
+
+$('calib-skip').addEventListener('click', () => {
+  if (calib?.step !== 'test') { leaveCalibrate(); return; }
+  calib.step = 'neutral';
+  paintCalibrate();
+});
+$('calib-set').addEventListener('click', async () => {
+  await requestMotion();
+  if (app.state !== 'calibrate' || !calib) return;
+  if (!hasTilt()) { leaveCalibrate(); return; }
+  if (calib.step === 'test') { saveCalibration(); return; }
+  const step = calib.step;
+  const lean = await sampleLean();
+  if (app.state !== 'calibrate' || !calib) return;
+  if (step === 'neutral') calib.neutral = lean;
+  else {
+    const reach = (lean - calib.neutral) * (step === 'right' ? 1 : -1);
+    if (reach < T.MIN_RANGE_DEG) { toast(`Tilt ${step} a bit more`, 'note'); return; }
+    calib[step] = reach;
+  }
+  if (step === 'left') calib.sensitivity = T.sensitivityFromRange(calib.right, calib.left, L.SETTINGS_SPEC.tiltSensitivity);
+  calib.step = CALIB_ORDER[CALIB_ORDER.indexOf(step) + 1];
+  paintCalibrate();
 });
 
 function resize() {

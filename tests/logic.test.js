@@ -158,7 +158,9 @@ test('settings and boards clamp to their ranges and survive garbage', () => {
   assert.equal(wild.sound, true);
   assert.equal(wild.vibration, false);
   assert.equal(wild.neutralTilt, 60);
-  assert.equal(wild.tiltSteer, false, 'tilt steering is off unless switched on');
+  assert.equal(wild.tiltSteer, true, 'tilt steering is on until the player picks');
+  assert.equal(clampSettings({ tiltSteer: false }).tiltSteer, true, 'an unpicked saved off migrates to on');
+  assert.equal(clampSettings({ tiltSteer: false, tiltChosen: true }).tiltSteer, false);
   assert.equal(wild.outfit, 'none');
   assert.equal(clampSettings({ tiltSensitivity: 99 }).tiltSensitivity, SETTINGS_SPEC.tiltSensitivity.max);
   assert.deepEqual(clampBoard(undefined), { ...DEFAULT_BOARD, powerKinds: [] });

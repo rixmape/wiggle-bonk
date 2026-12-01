@@ -119,8 +119,8 @@ test('surprise me only ever produces available, valid mixes', () => {
 });
 
 test('tilt sensitivity and calibration need Tilt to steer', () => {
-  const off = clampSettings({});
-  assert.equal(off.tiltSteer, false);
+  assert.equal(clampSettings({}).tiltSteer, true);
+  const off = clampSettings({ tiltSteer: false, tiltChosen: true });
   assert.deepEqual(settingOption('tiltSensitivity', off), { offered: true, enabled: false, reason: 'Turn on Tilt to steer first.' });
   assert.equal(settingOption('calibrate', off).offered, false);
   const on = clampSettings({ tiltSteer: true });

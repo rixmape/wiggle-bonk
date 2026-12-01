@@ -10,7 +10,7 @@ The full rules, modes, setup, settings, storage and Back behaviour. The player g
 | Teams | Player 1 blips are round, mint and wear a leaf sprout. Player 2 and bot blips are rounded squares, melon and wear an antenna. Shape and topper tell the teams apart without colour. Outfits and the colour-blind look never change either. |
 | Placement | Bot blips are placed at random. You plant yours by hand in your meadow, or tap Shuffle. The bog stays empty while you plant. In Play with Friend each player plants without seeing the other's blips. |
 | Launch | On your turn tap one of your surviving blips. A tiny comet flies from it toward the other side. It leaves no line behind. |
-| Steer | Hold the left or right half of the field to curve the comet that way. Turning builds from nothing to full over 0.13 s of hold (`rampSteer`), so a quick tap only nudges. Both halves held, or none, flies straight. Turning, slowing inside a blip and touch detection run in 2.5-unit sub-steps, so they behave the same at any frame rate. The left and right arrow keys turn fully at once. Tilt to steer is optional (see Settings). |
+| Steer | Hold the left or right half of the field to curve the comet that way. Turning builds from nothing to full over 0.13 s of hold (`rampSteer`), so a quick tap only nudges. Both halves held, or none, flies straight. Turning, slowing inside a blip and touch detection run in 2.5-unit sub-steps, so they behave the same at any frame rate. The left and right arrow keys turn fully at once. Tilt to steer is on by default (see Settings). While tilt readings arrive, the field halves do not steer and a tap anywhere outside a button bonks. |
 | Bonk | The BONK! button in the bottom bar is the only way to bonk (Space on a keyboard). It stays dim and reads "Hold a side to steer" until the comet is armed, which means it has travelled 40 units and left its own half (`tapArmed`). Presses before that are ignored. |
 | Hit | BONK while a comet touches an enemy blip. Every comet touching a blip bonks it, so a split shot can bonk two at once. The blip glows while it is hittable. With the tap guide on it also shows a "TAP!" sticker and a spinning ring, and the button reads "BONK NOW!". The comet slows to half speed inside a blip and stays hittable for 0.15 s after leaving. Leaving without a bonk flashes "Too slow!". |
 | Miss | The turn ends on a BONK with no blip under a comet, on a gobbler eating the comet, or when the comet's centre crosses the edge of the field (`tip.x < 0`, `tip.x > W`, `tip.y < 0` or `tip.y > H` in `advanceBranch`). A gobbler eats the comet once its 5-unit radius meets the drawn rim (`HOLE_REACH = GOBBLER_RIM + COMET_R`). Pressing the field never ends a turn. |
@@ -120,13 +120,26 @@ Stored as described under Storage. Unreadable or out-of-range values fall back t
 
 | Setting | Default | Needs |
 |---|---|---|
-| Tilt to steer | Off | |
+| Tilt to steer | On. A saved value counts only once the player has switched it (saved as `tiltChosen: true`). Without tilt readings, touch halves steer. | |
 | Show tap guide | On | |
 | Sound, Buzz | On | |
 | Reduce motion | The system `prefers-reduced-motion` value until you switch it (saved as `reduceMotion`, `null` follows the system) | |
 | Colour-blind colours | Off. On swaps the team colours to sky blue `#56b4e9` and orange `#e69f00`, the home meadows to matching sky and peach tints and the gobbler rim to `#7a3fb0` (saved as `palette: 'safe'`) | |
 | Tilt sensitivity | 1.0× (0.5× to 2.5×) | Tilt to steer |
-| Calibrate (button) | | Tilt to steer (hidden otherwise) |
+| Calibrate (button) | Opens the calibration flow (see Calibration) | Tilt to steer (hidden otherwise) |
+
+## Calibration
+
+Four steps, each with a live level. Opened from Settings, and once after the tutorial on a device with tilt readings.
+
+| Step | Player does | Records |
+|---|---|---|
+| 1 Comfy hold | Holds the phone as for play, taps Set | Neutral lean, the 0.6 s average |
+| 2 Tilt right | Tilts right as far as feels easy, taps Set | Right reach. Under 5° asks for more. |
+| 3 Tilt left | Same to the left | Left reach |
+| 4 Try it | Tilts to see live steering with the new values, then Save or Redo | Sensitivity = 25° / (0.85 x mean reach), snapped to 0.1 and clamped to 0.5 to 2.5 (`sensitivityFromRange` in `src/tilt.js`) |
+
+Skip, Back or Redo keep the saved values. Save stores `neutralTilt` and `tiltSensitivity`.
 
 Reduce motion turns off the screen shake, every CSS animation, ambient terrain motion, idle bobbing and the idle hint. Haptics stay on.
 
@@ -164,7 +177,7 @@ Cosmetic face accessories for your blips, saved as `outfit` in settings. Wins ag
 
 ## Portrait
 
-The manifest locks orientation to portrait and the game requests a portrait lock when play starts. Phones in landscape see a "turn your phone upright" card. On wide screens the game sits in a centred portrait frame whose inside matches the 360:760 field. On phones wider than 360:760 the meadows and bog run on past the field edges, dimmed, with a soft rail marking each edge.
+The manifest locks orientation to portrait and the game requests a portrait lock when play starts. Phones in landscape see a "turn your phone upright" card. On wide screens the game sits in a centred portrait frame whose inside matches the 360:760 field. On phones wider than 360:760 the meadows and bog run on past the field edges, with no dim and no edge marking.
 
 ## Storage
 
@@ -172,7 +185,7 @@ Every key lives in `localStorage` on the page's origin.
 
 | Key | Holds | Handling |
 |---|---|---|
-| `wiggle-bonk.settings.v1` | Tilt, tap guide, sound, buzz, sensitivity, neutral lean, outfit, `reduceMotion`, `palette`, `guided` | Read and written |
+| `wiggle-bonk.settings.v1` | Tilt, `tiltChosen`, tap guide, sound, buzz, sensitivity, neutral lean, outfit, `reduceMotion`, `palette`, `guided` | Read and written |
 | `tracer.settings.v2` | Settings written by the `/tracer/` site on the same origin | Read only when `wiggle-bonk.settings.v1` is empty. Its board values seed the bot setup. |
 | `wiggle-bonk.setup.v2` | `{ version: 2, ai: { preset, custom, theme }, pvp: { ... } }` | Read and written |
 | `wiggle-bonk.setup.v1` | One setup draft per mode | Read once when `wiggle-bonk.setup.v2` is empty. A draft equal to a preset becomes that preset, any other becomes Custom with its exact values. Never written. Junk falls back to Medium. |

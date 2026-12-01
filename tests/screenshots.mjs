@@ -47,11 +47,12 @@ async function capture(vp) {
     await waitState(c, 'aim');
   };
   try {
-    await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true });
+    await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
     for (let i = 0; i < 6; i++) {
       if (i) await c.click('#tut-next');
       await shot(`01-tutorial-${i + 1}`, 1100);
     }
+    await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
     for (let i = 0; i < 1; i++) await c.click('#tut-next');
     await shot('02-calibrate', 800);
 
@@ -177,12 +178,7 @@ async function capture(vp) {
     await waitState(c, 'aim');
     await shot('28-guided-steer-hint', 250);
 
-    await fresh(c, base, '?seed=18', { ...seen, palette: 'safe' });
-    await c.click('#play-ai');
-    await c.click('#start-btn');
-    await c.click('#shuffle-btn');
-    await c.click('#ready-btn');
-    await waitState(c, 'select');
+    await ready('?seed=18', { ...seen, palette: 'safe' });
     await shot('29-colour-blind-colours', 2600);
 
     await fresh(c, base, '?seed=2&demo&speed=60', seen);

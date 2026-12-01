@@ -27,3 +27,13 @@ export function steerFromLean(lean, neutral, sensitivity) {
   const v = clamp(((lean - neutral) / FULL_LOCK_DEG) * sensitivity, -1, 1);
   return Math.abs(v) < DEADZONE ? 0 : v;
 }
+
+export const MIN_RANGE_DEG = 5;
+export const REACH = 0.85;
+
+/** Sensitivity that maps the comfy lean range (degrees each way from neutral) to full steer just before its end. */
+export function sensitivityFromRange(right, left, spec) {
+  const range = (Math.abs(right) + Math.abs(left)) / 2;
+  const raw = FULL_LOCK_DEG / (Math.max(range, MIN_RANGE_DEG) * REACH);
+  return Number(clamp(Math.round(raw / spec.step) * spec.step, spec.min, spec.max).toFixed(2));
+}

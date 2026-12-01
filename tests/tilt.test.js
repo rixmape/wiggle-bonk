@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leanFromUp, upFromAngles, upFromGravity, steerFromLean, normaliseAngle, DEADZONE } from '../src/tilt.js';
+import { leanFromUp, upFromAngles, upFromGravity, steerFromLean, normaliseAngle, DEADZONE, sensitivityFromRange, FULL_LOCK_DEG, REACH } from '../src/tilt.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`);
 const G = 9.80665;
@@ -42,4 +42,13 @@ test('steering subtracts the calibrated neutral, scales, clamps and ignores jitt
   near(steerFromLean(32.5, 20, 2), 1);
   assert.equal(steerFromLean(-90, 0, 2.5), -1);
   assert.equal(steerFromLean(20 + 25 * DEADZONE * 0.9, 20, 1), 0);
+});
+
+test('calibrated range maps to full steer just before the comfy edge', () => {
+  const spec = { min: 0.5, max: 2.5, step: 0.1 };
+  const sens = sensitivityFromRange(20, -20, spec);
+  near(sens, Math.round(FULL_LOCK_DEG / (20 * REACH) / 0.1) * 0.1, 1e-9);
+  assert.equal(steerFromLean(20 * REACH + 1, 0, sens), 1);
+  assert.equal(sensitivityFromRange(1, 1, spec), spec.max);
+  assert.equal(sensitivityFromRange(80, 80, spec), spec.min);
 });

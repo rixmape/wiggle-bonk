@@ -8,7 +8,7 @@ import {
 import { dailySetup, effectiveSetup, boardFor, clampSetup } from '../src/rules.js';
 import { existsSync } from 'node:fs';
 import { terrainProps, rippleAt, cloudX, streakX, BANDS, TERRAIN, THEME_TERRAIN } from '../src/terrain.js';
-import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD, FORK, EDGE, MAX_DPR } from '../src/render.js';
+import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD, FORK, MAX_DPR } from '../src/render.js';
 import { runAction, nearGobblers, shareGrid, SHARE_TILES, RUN_MODES, POWER, HOLE_REACH } from '../src/logic.js';
 import { SETUP_RULES, PRESET_NOTES, outfitOption } from '../src/rules.js';
 import { LEVELS, GUIDED } from '../src/campaign.js';
@@ -361,8 +361,7 @@ test('the split badge fork stays clear of its hexagon edge at the largest sway',
   }
 });
 
-test('the edge rails are soft and the canvas pixel ratio is capped', () => {
-  assert.ok(EDGE.rail < 0.5 && EDGE.width <= 3);
+test('the canvas pixel ratio is capped', () => {
   assert.equal(MAX_DPR, 2);
 });
 

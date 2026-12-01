@@ -6,12 +6,12 @@ Chunky sticker shapes, thick ink outlines, hard drop shadows and googly-eyed cha
 
 | Control | Where | Why |
 |---|---|---|
-| Steer | Hold anywhere on the left or right half of the field. Turning ramps from 0 to full over 0.13 s, so taps nudge and holds turn. Steering paints no overlay. In the guided warm-up only, both halves flash with a dashed seam and paper "Hold" stickers with arrow icons in the bog band for up to 4 s or until you steer. | A thumb rests on either side of a held phone, so each thumb owns one direction. Halves are huge targets and need no aiming. The warm-up teaches them once, and normal play stays clean. |
-| Bonk | The BONK! button, centred in the bottom bar | Bonking is a separate control, so steering can never trigger it. Either thumb reaches the centre, and multi-touch lets one thumb hold a side while the other bonks. |
+| Steer | Tilt the phone (default). Without a motion sensor or permission, hold anywhere on the left or right half of the field. Turning ramps from 0 to full over 0.13 s, so taps nudge and holds turn. Steering paints no overlay. In the guided warm-up only, both halves flash with a dashed seam and paper "Hold" stickers with arrow icons in the bog band for up to 4 s or until you steer. | A thumb rests on either side of a held phone, so each thumb owns one direction. Halves are huge targets and need no aiming. The warm-up teaches them once, and normal play stays clean. |
+| Bonk | With tilt steering, a tap anywhere outside a button. With touch steering, the BONK! button, centred in the bottom bar. | Tilt frees the whole screen, so the biggest possible target bonks. Touch steering owns the field, so bonking moves to a separate button. |
 | Keyboard | Left and right arrow keys steer, Space bonks, Enter or Space continues a round or handoff scene | |
-| Tilt | Optional setting, off by default | Tilt needs HTTPS, permission and calibration, and fails silently on many devices. Touch halves work everywhere. |
+| Tilt | On by default. Touch halves take over whenever no tilt reading arrives (no sensor, no HTTPS or permission refused). | Tilt keeps thumbs off the field and lets a tap anywhere bonk. |
 
-A hold-versus-tap split on one surface was rejected. A short steering nudge would read as a tap and end the turn, and tap detection on release adds latency inside the 0.15 s grace window. The BONK button stays dim and reads "Hold a side to steer" ("Steer" with arrow-key icons on a keyboard) until the comet is armed. It turns sun yellow with "BONK!", pulses "BONK NOW!" while a blip glows (tap guide on), and briefly shows feedback such as "Too slow!" or "Shield up!" in lilac.
+With touch steering, a hold-versus-tap split on one surface is rejected. A short steering nudge would read as a tap and end the turn, and tap detection on release adds latency inside the 0.15 s grace window. The BONK button stays dim and reads "Tilt to steer" with tilt or "Hold a side to steer" ("Steer" with arrow-key icons on a keyboard) until the comet is armed. It turns sun yellow with "BONK!" ("Tap anywhere!" with tilt), pulses "BONK NOW!" while a blip glows (tap guide on), and briefly shows feedback such as "Too slow!" or "Shield up!" in lilac.
 
 ## Tokens
 
@@ -56,7 +56,7 @@ Every theme keeps the opponent's band warm (pink or peach) and yours cool (mint 
 | Meadows | Raised plateaus with a soft ink drop shadow, a darker bank face, a white rim highlight, scalloped edges and a dotted texture |
 | Bog | Deepening mid-channel, recessed with inner shadows under both banks and wavy current lines |
 | Ambient motion | Faint ripples (sparkles on ice) every 4.5 s and wind streaks at 22% ink on windy boards. Three cloud shadows at 3.5% ink sit still in the terrain. Motion freezes under reduced motion. |
-| Edges | Terrain continues past the field edges under a 10% ink dim. A soft 3-unit rail (ink at 38% with faint paper ticks, `EDGE` in `src/render.js`) marks each side edge without shouting. |
+| Edges | Terrain continues past the field edges, undimmed and unmarked. Nothing draws the bounds. |
 
 ### Canvas layers
 
@@ -77,7 +77,7 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Outfits | Face and chest accessories only (bow tie, shades, moustache, star specs, monocle), drawn over the face of your team. They never touch the body outline or topper, so shape coding stays intact. |
 | Blip under the comet | Sun glow, 10% swell and a shocked "O" mouth, drawn above the comet. With the tap guide on it adds a spinning dashed ring and a "TAP!" sticker beside the comet, clear of the 70-unit look-ahead cone, other live blips, gobblers and the field edges (`tapLabelSpot`). |
 | Idle hint | After 4 s without input while choosing, a paper and ink ring grows from 6 to 28 units beyond one of your blips and fades every 1.6 s. No text. Off under reduced motion. |
-| Knocked-out blip | The live blip's body, outline, highlight and leaf or antenna, tipped over and squashed, greyed (55% dust), with spiral dizzy eyes, a wobbly mouth, a paper plaster and three circling stars. Works in both palettes. Cached as one sprite per team, size and palette. |
+| Knocked-out blip | The live blip's pose, body, outline and leaf or antenna, greyed (55% dust), with cross eyes and a flat mouth. No scale or rotation. It holds for 0.44 s, then fades out over 0.66 s (`KO_FADE` 1.1 s in `src/main.js`) and is gone. Cached as one sprite per team, size and palette. |
 | Gobbler | Round ink pit with a grape rim drawn at the collision radius minus the comet radius, so the comet's edge touching the rim is exactly when it gets eaten. Paper teeth and blinking sun eyes, sunk into the bog with a soft shadow ring. Frozen gobblers keep pit and teeth, still their eyes, and gain a dashed white frost ring with crack marks. |
 | Power-up | 20-unit hexagon badge on a paper halo with a 3.5px ink outline and heavy icons (sun shield, lilac fork, sky snowflake). The fork is scaled to 74% with a 6px stroke so it clears the hexagon edge at full sway (`FORK`, checked by a unit test). Icon shape alone tells the kinds apart. Bobs and sways gently. |
 | Comet | A 5-unit sun head with an ink outline (the collision radius), a short tail of fading team-colour and sun dots with three sparkles over the last 40 units of the path, and a dotted look-ahead. No line stays behind it. A shield adds a paper bubble with a sun ring. A split flies two comets. A gobbled comet vanishes. |
@@ -87,8 +87,8 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Screen | Layout |
 |---|---|
 | Frame | Phones fill the viewport. At aspect 3:4 or wider the app sits in a centred frame whose inside is exactly 360:760, with a 4px ink border, 34px radius and hard shadow. |
-| Icon buttons | Back (chevron), Pause (two bars) and Menu (house) are icon-only, with an `aria-label` and a matching `title`. Full screens put a 48px round Back top left in a three-column header (Back, title, spacer). Play uses the round 50px Pause in the HUD, placement a 48px Back beside the hint. |
-| Menu | Logo, tagline, three big mode buttons, a lilac row (Puzzles, Wardrobe), a paper row (How to play, Settings). Mascots hide below 700px height. |
+| Icon buttons | Lucide icons (ISC), inlined as SVG symbols in `index.html` with one stroke style: 2.5px, round caps and joins, no fill. Back (`chevron-left`), Pause (`pause`), Menu (`house`), Puzzles (`puzzle`), Wardrobe (`shirt`), How to play (`circle-help`), Settings (`settings`) and the steering arrows (`arrow-left`, `arrow-right`) are icon-only, with an `aria-label` and a matching `title`. Full screens put a 48px round Back top left in a three-column header (Back, title, spacer). Play uses the round 50px Pause in the HUD, placement a 48px Back beside the hint. |
+| Menu | Logo, tagline, three big mode buttons, then one centred row of 60px round icon buttons: lilac Puzzles and Wardrobe, paper How to play and Settings. Mascots hide below 700px height. |
 | Setup | One row of four segments (Easy, Medium, Hard, Custom) with a one-line note, then the board theme. A closed "Custom" section below holds four bordered groups (Match, Blips, Gobblers, Power-ups) of segmented controls, sliders, a Power-ups toggle and three power-up chips. A pill on the Custom header reads "In use" or "Tweak". A disabled option dims to 50% with a lilac reason note below. "Surprise me" and "Let's go!" share the sticky bottom bar. |
 | Daily setup | The sky lock note and a read-only summary card (label left, value right). No form and no Surprise me. |
 | Toggle | 62×36 track with a 3px border, 24px knob centred vertically and 3px from the track edge in both states |

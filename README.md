@@ -10,8 +10,8 @@ Steer a tiny comet past toothy gobblers and BONK the googly blips on the other s
 |---|---|
 | 1. Plant | Tap your meadow to drop your blips, or hit Shuffle |
 | 2. Launch | On your turn, tap one of your round blips. A tiny comet shoots toward the other side. |
-| 3. Wiggle | Hold the left or right half of the screen to curve the comet. Let go to fly straight. |
-| 4. BONK | When the comet touches an enemy blip (the square ones) it glows. Smash the big BONK! button right then. |
+| 3. Wiggle | Tilt your phone to curve the comet. No tilt sensor? Hold the left or right half of the screen instead. |
+| 4. BONK | When the comet touches an enemy blip (the square ones) it glows. Tap anywhere right then! (Steering by touch? Smash the big BONK! button.) |
 
 Watch out! Gobblers in the middle bog eat comets, and a comet that leaves the field is lost. Bonk every enemy blip to win the round, and win most rounds to take the match.
 
@@ -41,7 +41,7 @@ New here? The game starts you on a three-shot warm-up that teaches launching, st
 
 | Setting | What it does |
 |---|---|
-| Tilt to steer | Steer by tilting your phone, with calibration and a sensitivity slider |
+| Tilt to steer | On by default. Tilt to steer, tap anywhere to BONK. A four-step calibration learns your comfy angle and how far you like to lean. |
 | Show tap guide | A TAP! sticker and a BONK NOW! button when a blip is hittable |
 | Sound, Buzz | Sound effects and vibration |
 | Reduce motion | Calms shakes, bobbing and animations. It follows your system setting until you switch it. |

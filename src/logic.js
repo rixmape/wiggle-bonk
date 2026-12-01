@@ -50,7 +50,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   calibrated: false,
   tutorialSeen: false,
   tapGuide: true,
-  tiltSteer: false,
+  tiltSteer: true,
+  tiltChosen: false,
   outfit: 'none',
   reduceMotion: null,
   palette: 'standard',
@@ -58,7 +59,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 export const PALETTES = ['standard', 'safe'];
 export const BOARD_KEYS = Object.keys(BOARD_SPEC);
-const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer', 'guided'];
+const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer', 'tiltChosen', 'guided'];
 
 export const AI_LEVELS = {
   easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55, variants: 1 },
@@ -106,6 +107,7 @@ export function clampSettings(raw) {
   const src = objectOr(raw);
   const out = clampNumbers(src, SETTINGS_SPEC, { ...DEFAULT_SETTINGS });
   for (const key of SETTING_FLAGS) out[key] = typeof src[key] === 'boolean' ? src[key] : DEFAULT_SETTINGS[key];
+  if (!out.tiltChosen) out.tiltSteer = DEFAULT_SETTINGS.tiltSteer;
   const tilt = Number(src.neutralTilt);
   out.neutralTilt = Number.isFinite(tilt) ? clamp(tilt, -60, 60) : 0;
   out.outfit = typeof src.outfit === 'string' && /^[a-z]{1,20}$/.test(src.outfit) ? src.outfit : 'none';

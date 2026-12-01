@@ -86,7 +86,7 @@ try {
     });
   }
 
-  await check('first launch shows six tutorial steps then goes straight to the menu while tilt is off', async () => {
+  await check('first launch shows six tutorial steps then goes straight to the menu without a tilt sensor', async () => {
     await fresh(c, base, '?seed=14');
     expect(await state(c) === 'tutorial', `first state ${await state(c)}`);
     for (let i = 1; i < 6; i++) {
@@ -108,17 +108,24 @@ try {
     expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
     await c.click('#tut-back');
     await waitState('menu');
-    await fresh(c, base, '?seed=14', { tiltSteer: true });
+    await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
+    await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
     for (let i = 0; i < 6; i++) await c.click('#tut-next');
     await waitState('calibrate');
   });
 
-  await check('settings persist, tilt is off by default and its sensitivity and calibration depend on it', async () => {
+  await check('settings persist, tilt is on by default and its sensitivity and calibration depend on it', async () => {
     await fresh(c, base, '?seed=14', seen);
     await c.click('#open-settings');
     await waitState('settings');
-    const off = await c.evaluate("(() => { const f = document.getElementById('settings-form').elements; return { tilt: f.tiltSteer.checked, sens: f.tiltSensitivity.disabled, why: document.querySelector('[data-why-setting=tiltSensitivity]').textContent, calib: document.getElementById('open-calibrate').hidden, guide: f.tapGuide.checked }; })()");
-    expect(!off.tilt && off.sens && off.calib && off.guide && /Tilt to steer/.test(off.why), JSON.stringify(off));
+    const read = "(() => { const f = document.getElementById('settings-form').elements; return { tilt: f.tiltSteer.checked, sens: f.tiltSensitivity.disabled, why: document.querySelector('[data-why-setting=tiltSensitivity]').textContent, calib: document.getElementById('open-calibrate').hidden, guide: f.tapGuide.checked }; })()";
+    const on = await c.evaluate(read);
+    expect(on.tilt && !on.sens && !on.calib && on.guide, JSON.stringify(on));
+    await c.evaluate("(() => { document.getElementById('settings-form').elements.tiltSteer.click(); return true; })()");
+    const off = await c.evaluate(read);
+    expect(!off.tilt && off.sens && off.calib && /Tilt to steer/.test(off.why), JSON.stringify(off));
+    expect(JSON.parse(await c.evaluate("localStorage.getItem('wiggle-bonk.settings.v1')")).tiltChosen === true, 'switching tilt records the choice');
+    await c.click('#close-settings');
     await setSettings(c, { tiltSteer: true, vibration: false, tiltSensitivity: 1.7, tapGuide: false });
     expect(!(await hidden('open-calibrate')), 'calibrate offered once tilt is on');
     await c.click('#close-settings');
@@ -222,7 +229,7 @@ try {
       await waitState(screen);
       await backTo('menu');
     }
-    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true });
+    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true, tiltChosen: true });
     await c.click('#open-settings');
     await c.click('#open-calibrate');
     await waitState('calibrate');
@@ -925,11 +932,12 @@ try {
       await setViewport(c, { width: 390, height: 844 });
     };
     try {
-      await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true });
+      await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
       for (let i = 0; i < 6; i++) {
         if (i) { await c.click('#tut-next'); await sleep(600); }
         await audit(`tutorial ${i + 1}`);
       }
+      await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
       await c.click('#tut-next');
       await waitState('calibrate');
       await audit('calibrate');
@@ -1114,28 +1122,41 @@ try {
     expect(s.matches === 1 && s.mode === 'ai', `matches ${s.matches} mode ${s.mode}`);
   });
 
-  await check('calibration locks Skip and Back while sampling and lands once', async () => {
-    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true });
+  await check('calibration walks neutral, right, left and a live test, then saves neutral and sensitivity', async () => {
+    await fresh(c, base, '?seed=17', { ...seen, tiltSteer: true, tiltChosen: true });
     await c.click('#open-settings');
     await c.click('#open-calibrate');
     await waitState('calibrate');
-    await c.evaluate("window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 6 })), 30); true");
+    const lean = (gamma) => c.evaluate(`(() => { clearInterval(window.__tilt); window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: ${gamma} })), 30); return true; })()`);
+    const step = () => c.evaluate('document.getElementById("calibrate").dataset.step');
+    await lean(6);
     await sleep(150);
     await c.click('#calib-set');
     await sleep(100);
     expect(await c.evaluate("document.getElementById('calib-skip').disabled && document.getElementById('calib-set').disabled && document.querySelector('#calibrate [data-back]').disabled"), 'buttons locked while sampling');
     expect(!(await c.click('#calib-skip')), 'skip cannot fire mid-sample');
+    await c.waitFor('document.getElementById("calibrate").dataset.step === "right"', 3000);
+    await lean(8);
+    await c.click('#calib-set');
+    await sleep(800);
+    expect(await step() === 'right', 'a tiny tilt does not advance');
+    await lean(26);
+    await c.click('#calib-set');
+    await c.waitFor('document.getElementById("calibrate").dataset.step === "left"', 3000);
+    await lean(-14);
+    await c.click('#calib-set');
+    await c.waitFor('document.getElementById("calibrate").dataset.step === "test"', 3000);
+    expect(/Sensitivity/.test(await c.evaluate("document.getElementById('calib-text').textContent")), 'test step shows the sensitivity');
+    await c.click('#calib-set');
     await waitState('settings', 3000);
-    await sleep(700);
-    expect(await state(c) === 'settings', `stays put: ${await state(c)}`);
-    const neutral = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.settings.v1')).neutralTilt");
+    const saved = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.settings.v1'))");
     await c.evaluate('clearInterval(window.__tilt); true');
-    expect(Math.abs(neutral) > 1, `neutral recorded ${neutral}`);
+    expect(Math.abs(saved.neutralTilt) > 1 && saved.tiltSensitivity !== 1 && saved.calibrated, JSON.stringify(saved));
   });
 
   await check('tilt steering only steers when switched on', async () => {
     for (const tiltSteer of [false, true]) {
-      await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer, neutralTilt: 0 });
+      await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer, tiltChosen: true, neutralTilt: 0 });
       await c.evaluate("window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 20 })), 30); true");
       await pickLauncher(c);
       await waitState('aim');
@@ -1143,6 +1164,28 @@ try {
       const s = await snap(c);
       await c.evaluate('clearInterval(window.__tilt); true');
       expect(tiltSteer ? s.steer > 0.3 && !(await hidden('tiltmeter')) : s.steer === 0 && await hidden('tiltmeter'), `tiltSteer=${tiltSteer} steer=${s.steer}`);
+    }
+  });
+
+  await check('with tilt, a tap anywhere bonks and Pause still pauses', async () => {
+    for (const tiltSteer of [false, true]) {
+      await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer, tiltChosen: true, neutralTilt: 0 });
+      await c.evaluate("window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })), 30); true");
+      await pickLauncher(c);
+      await waitState('aim');
+      await c.waitFor('document.getElementById("bonk-btn").getAttribute("aria-disabled") === "false"', 5000);
+      await c.tapAt(30, 420);
+      await sleep(150);
+      const after = await state(c);
+      expect(tiltSteer ? after !== 'aim' : after === 'aim', `tiltSteer=${tiltSteer} state=${after}`);
+      if (tiltSteer) {
+        await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer, tiltChosen: true, neutralTilt: 0 });
+        await pickLauncher(c);
+        await waitState('aim');
+        await c.click('#pause-btn');
+        await waitState('paused');
+      }
+      await c.evaluate('clearInterval(window.__tilt); true');
     }
   });
 
