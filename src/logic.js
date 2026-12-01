@@ -102,7 +102,6 @@ function clampNumbers(src, spec, out) {
 
 const objectOr = (raw) => (raw && typeof raw === 'object' ? raw : {});
 
-/** Returns complete, valid device settings from any untrusted input. */
 /** Maps a pre-warm-up save onto current flags: a player who saw the old card tutorial skips the warm-up. */
 export function migrateSettings(raw) {
   const src = objectOr(raw);
@@ -110,6 +109,7 @@ export function migrateSettings(raw) {
   return tutorialSeen === true && typeof src.guided !== 'boolean' ? { ...rest, guided: true } : rest;
 }
 
+/** Returns complete, valid device settings from any untrusted input. */
 export function clampSettings(raw) {
   const src = objectOr(raw);
   const out = clampNumbers(src, SETTINGS_SPEC, { ...DEFAULT_SETTINGS });

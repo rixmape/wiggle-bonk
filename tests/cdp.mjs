@@ -75,8 +75,8 @@ export async function launchChrome({ width = 390, height = 844 } = {}) {
     for (let i = 1; i <= steps; i++) await mouse('mouseMoved', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
     await mouse('mouseReleased', to.x, to.y);
   };
-  const KEYCODES = { ArrowLeft: 37, ArrowRight: 39, ' ': 32, Escape: 27 };
-  const key = (type, k) => send('Input.dispatchKeyEvent', { type, key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: KEYCODES[k] });
+  const KEYCODES = { ArrowLeft: 37, ArrowRight: 39, ' ': 32, Escape: 27, Tab: 9, Enter: 13 };
+  const key = (type, k) => send('Input.dispatchKeyEvent', { type, key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: KEYCODES[k], ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
   const press = async (k) => { await key('keyDown', k); await key('keyUp', k); };
   const screenshot = async () => Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
   const close = async () => { ws.close(); chrome.kill(); await sleep(300); rmSync(profile, { recursive: true, force: true }); };

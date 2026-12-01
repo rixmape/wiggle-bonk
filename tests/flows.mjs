@@ -131,11 +131,16 @@ const AUDIT = `(() => {
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && !el.closest('[hidden]') && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
   };
-  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], .mascot, .over-blip, .handoff-blip, .calib-phone, .step-count),'
+  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], .mascot, .over-blip, .handoff-blip, .calib-phone, .step-count, .dots, .art),'
     + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini), #goal:not([hidden]), .steer-hint:not([hidden]) .hint-label'
     + (document.querySelector('.screen:not([hidden])') ? '' : ', #toast.show');
   const scrollBox = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; } return null; };
-  const els = [...document.querySelectorAll(sel)].filter(shown);
+  const els = [...document.querySelectorAll(sel)].filter(shown).filter((el) => {
+    const card = el.closest('.tut-card');
+    if (!card) return true;
+    const r = card.getBoundingClientRect();
+    return r.left >= app.left - 2 && r.right <= app.right + 2;
+  }).filter((el) => !el.closest('.dots') || el.classList.contains('dots'));
   const visibleRect = (el) => {
     const r = el.getBoundingClientRect();
     const box = scrollBox(el);

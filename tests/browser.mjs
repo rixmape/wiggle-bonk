@@ -88,15 +88,19 @@ try {
     });
   }
 
-  await check('first launch opens the warm-up with verb prompts, offers tilt calibration in step 1 and returns to it', async () => {
+  await check('first launch lands on home, the first game start runs the warm-up with verb prompts and a tilt calibration offer', async () => {
     const goal = () => c.evaluate("[document.getElementById('goal-text').textContent, document.getElementById('goal-calib').hidden]");
     await fresh(c, base, '?seed=14');
+    await waitState('menu');
+    expect((await snap(c)).settings.guided === false, 'first launch shows home with the warm-up still owed');
+    await c.click('#play-ai');
     await waitState('select', 15000);
     const first = await snap(c);
-    expect(first.mode === 'guided' && first.level === 0 && first.settings.guided === false && !('tutorialSeen' in first.settings), `first launch: ${first.mode} ${first.level}`);
+    expect(first.mode === 'guided' && first.level === 0 && first.settings.guided === false && !('tutorialSeen' in first.settings), `first game start: ${first.mode} ${first.level}`);
     const plain = await goal();
     expect(plain[0] === 'Tap your blip to launch' && plain[1], `no tilt reading hides calibration: ${plain}`);
     await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
+    await c.click('#play-pvp');
     await waitState('select', 15000);
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
     await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
@@ -109,9 +113,46 @@ try {
     await fresh(c, base, '?seed=14', { tutorialSeen: true });
     await waitState('menu');
     expect((await snap(c)).settings.guided === true, 'an old tutorial flag skips the warm-up');
-    await c.click('#open-warmup');
+  });
+
+  await check('the home help button opens a chooser: Play warm-up replays it, Read cards shows seven cards in the control mode', async () => {
+    await fresh(c, base, '?seed=14', seen);
+    await c.click('#open-help');
+    await waitState('help');
+    await c.click('#help-warmup');
     await waitState('select', 15000);
-    expect((await snap(c)).mode === 'guided' && (await snap(c)).level === 0, 'the home help button replays the warm-up');
+    expect((await snap(c)).mode === 'guided' && (await snap(c)).level === 0, 'Play warm-up replays the warm-up');
+    await fresh(c, base, '?seed=14', seen);
+    await c.click('#open-help');
+    await c.click('#help-cards');
+    await waitState('tutorial');
+    expect(await c.evaluate('document.body.dataset.tutorialStep') === '0' && await text('tut-count') === '1 / 7', 'cards start at 1 of 7');
+    expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
+    const copy = await c.evaluate("document.getElementById('carousel').textContent");
+    expect(/Tilt to steer/.test(copy) && /No tilt sensor\? Hold a side/.test(copy) && /Tap anywhere/.test(copy) && /Shield/.test(copy) && /Dodge/.test(copy) && /Confirm/.test(copy), 'before tilt is known the cards teach tilt, the touch fallback, power-ups and Dodge');
+    for (let i = 1; i < 7; i++) {
+      await c.click('#tut-next');
+      await c.waitFor(`document.body.dataset.tutorialStep === "${i}"`);
+    }
+    expect(await text('tut-next') === 'Done', 'the last card says Done');
+    await c.click('#tut-next');
+    await waitState('help');
+    await c.click('#help-cards');
+    await clickBack();
+    await waitState('help');
+    await clickBack();
+    await waitState('menu');
+    await fresh(c, base, '?seed=14', { ...seen, tiltSteer: false, tiltChosen: true });
+    await c.click('#open-help');
+    await c.click('#help-cards');
+    const off = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('carousel').textContent, getComputedStyle(document.querySelector('.tut-card .art-touch')).display]");
+    expect(off[0] === 'touch' && /Hold a side to steer/.test(off[1]) && /Hit BONK! right then/.test(off[1]) && !/Tap anywhere/.test(off[1]) && off[2] !== 'none', `tilt off teaches touch steering: ${off[0]}`);
+    await fresh(c, base, '?seed=14', { ...seen, tiltSteer: true, tiltChosen: true });
+    await c.click('#open-help');
+    await c.click('#help-cards');
+    await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
+    const tilt = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('tut-steer-text').textContent, document.getElementById('tut-bonk-text').textContent]");
+    expect(tilt[0] === 'tilt' && !/No tilt sensor/.test(tilt[1]) && !/BONK! button/.test(tilt[2]), `first reading repaints the cards: ${tilt}`);
   });
 
   await check('mobile tilt: default on, iOS permission asked, tap anywhere bonks, Pause pauses, calibration and steering scale with lean', async () => {
@@ -213,8 +254,8 @@ try {
     expect(stored.tiltSteer === true && stored.tiltSensitivity === 1.7 && stored.tapGuide === false && stored.vibration === false, JSON.stringify(stored));
     await c.evaluate('localStorage.setItem("wiggle-bonk.settings.v1", "{not json"); true');
     await c.navigate(`${base}?seed=14`);
-    await waitState('select', 15000);
-    expect((await snap(c)).mode === 'guided', 'garbage storage resets to first-run defaults');
+    await waitState('menu');
+    expect((await snap(c)).settings.guided === false, 'garbage storage resets to first-run defaults');
   });
 
   await check('setup screen: per-mode options, remembered choices, read-only daily, surprise me', async () => {
@@ -303,7 +344,7 @@ try {
     const trail = [];
     const backTo = async (want, how = clickBack) => { await how(); await waitState(want, 4000); trail.push(want); };
     await fresh(c, base, '?seed=17', seen);
-    for (const [open, screen] of [['#open-settings', 'settings'], ['#open-campaign', 'campaign'], ['#open-wardrobe', 'wardrobe']]) {
+    for (const [open, screen] of [['#open-help', 'help'], ['#open-settings', 'settings'], ['#open-campaign', 'campaign'], ['#open-wardrobe', 'wardrobe']]) {
       await c.click(open);
       await waitState(screen);
       await backTo('menu');
@@ -381,10 +422,10 @@ try {
     await waitState('levelover', 6000);
     await backTo('campaign', () => c.press('Escape'));
     await backTo('menu');
-    const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
+    const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'help', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
     for (const id of ['pause', 'over', 'levelover']) expect(exits[id].back === 0 && exits[id].buttons >= 2, `${id} uses its own exits, no corner Back: ${JSON.stringify(exits[id])}`);
     expect(exits.round.back === 1 && exits.round.buttons === 1, `the round scene continues on any tap and keeps one corner Pause: ${JSON.stringify(exits.round)}`);
-    for (const id of ['handoff', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
+    for (const id of ['handoff', 'help', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
     return trail.join(' > ');
   });
 
@@ -822,6 +863,66 @@ try {
     expect(s.world.dodges.enemy === null && s.world.bases.enemy[0].x > x0 + 20 && !(await drawn()).dodges.length && /Nope/.test(await text('toast')), `hopped right with a Nope ${x0} -> ${s.world.bases.enemy[0].x}`);
   });
 
+  await check('dodge arming is explicit: pick a blip, then Left or Right, then Confirm, by mouse and by keyboard, mirrored for a flipped turn', async () => {
+    const owe = async (side, mode) => {
+      await fresh(c, base, '?seed=5', seen);
+      await startMode(c, mode);
+      await c.click('#shuffle-btn');
+      await c.click('#ready-btn');
+      if (mode === 'pvp') {
+        await waitState('handoff');
+        await c.click('#handoff-go');
+        await waitState('place');
+        await c.click('#shuffle-btn');
+        await c.click('#ready-btn');
+        await waitState('handoff');
+        await c.click('#handoff-go');
+      }
+      try { await waitState('select', 20000); } catch { throw new Error(`no select before arming: ${await state(c)}`); }
+      await c.evaluate(`(() => { const r = JSON.parse(localStorage.getItem('wiggle-bonk.run.v1')); r.round.turnSide = ${JSON.stringify(side)}; r.round.world.dodgeOwed = { [${JSON.stringify(side)}]: true }; localStorage.setItem('wiggle-bonk.run.v1', JSON.stringify(r)); return true; })()`);
+      await c.navigate(`${base}?seed=5`);
+      if (mode === 'pvp') { await waitState('handoff', 5000); await c.click('#handoff-go'); }
+      try { await waitState('arm', 5000); } catch { throw new Error(`resume did not arm: ${await state(c)} ${JSON.stringify((await snap(c)).world?.dodgeOwed)}`); }
+    };
+    const bar = () => c.evaluate("['arm-left', 'arm-right', 'arm-confirm'].map((id) => { const b = document.getElementById(id); return [b.disabled, b.getAttribute('aria-pressed')]; })");
+    await owe('player', 'ai');
+    expect(!(await hidden('armbar')) && (await bar()).every(([d]) => d), 'Left, Right and Confirm wait for a blip');
+    let s = await snap(c);
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.player[1])));
+    expect((await bar())[2][0] && !(await bar())[0][0], 'a picked blip enables the directions but not Confirm');
+    expect((await snap(c)).state === 'arm', 'tapping a blip never arms it by itself');
+    await c.click('#arm-left');
+    expect((await bar())[0][1] === 'true' && !(await bar())[2][0], 'Left is pressed and Confirm is ready');
+    await sleep(80);
+    const marks = (await drawn()).dodgeMarks;
+    expect(marks.length === 1 && marks[0].index === 1 && marks[0].screenDir === -1, `the preview arrow points left on screen: ${JSON.stringify(marks)}`);
+    await c.click('#arm-confirm');
+    await waitState('select', 4000);
+    s = await snap(c);
+    expect(s.world.dodges.player.index === 1 && s.world.dodges.player.dir === -1 && await hidden('armbar'), `armed left on blip 1: ${JSON.stringify(s.world.dodges.player)}`);
+    await owe('player', 'ai');
+    await c.press('ArrowRight');
+    await c.press('Enter');
+    expect(await c.evaluate("document.activeElement.id") === 'arm-left' && (await snap(c)).state === 'arm', 'Enter without a direction moves focus to the direction buttons');
+    await c.press('ArrowRight');
+    expect(await c.evaluate("document.activeElement.id") === 'arm-right', 'arrow keys switch the direction');
+    await c.press('Tab');
+    await c.press('Enter');
+    await waitState('select', 4000);
+    expect((await snap(c)).world.dodges.player.dir === 1, 'keyboard arms to the right');
+    await owe('enemy', 'pvp');
+    s = await snap(c);
+    expect(s.flip, 'the second player sees the board flipped');
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.enemy[0])));
+    await c.click('#arm-right');
+    await sleep(80);
+    const flipped = (await drawn()).dodgeMarks[0];
+    expect(flipped && flipped.screenDir === 1, `the arrow faces the flipped player's right: ${JSON.stringify(flipped)}`);
+    await c.click('#arm-confirm');
+    await waitState('select', 4000);
+    expect((await snap(c)).world.dodges.enemy.dir === -1, 'screen right on a flipped board is world left');
+  });
+
   await check('puzzles: stars, saved progress and unlocking in order', async () => {
     await launchLevel(0);
     expect(await text('score-you-name') === 'Shots left' && await text('score-you') === '4', 'shots left in the HUD');
@@ -1026,6 +1127,7 @@ try {
     };
     try {
       await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
+      await c.click('#play-ai');
       await waitState('select', 15000);
       await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
       await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
@@ -1035,6 +1137,15 @@ try {
       await audit('calibrate');
       await fresh(c, base, '?seed=18', { ...seen, powerUps: true, gobblerMove: 'off', holeCount: 0 });
       await audit('menu');
+      await c.click('#open-help');
+      await audit('help chooser');
+      await c.click('#help-cards');
+      for (let i = 0; i < 7; i++) {
+        if (i) { await c.click('#tut-next'); await sleep(600); }
+        await audit(`card ${i + 1}`);
+      }
+      await clickBack();
+      await clickBack();
       await c.click('#open-settings');
       await audit('settings');
       await clickBack();
@@ -1108,7 +1219,8 @@ try {
       for (const vp of VIEWPORTS) {
         await setViewport(c, vp);
         await fresh(c, base, '?seed=1', { calibrated: true, sound: false, vibration: false, guided: true });
-        await c.click('#open-warmup');
+        await c.click('#open-help');
+        await c.click('#help-warmup');
         await waitState('select', 15000);
         for (let step = 0; step < 3; step++) {
           let bonked = false;
@@ -1684,8 +1796,10 @@ try {
   await check('guided warm-up: a new player clears three steps before the first real game, and only it shows the steering hint', async () => {
     await fresh(c, base, '?seed=1', { calibrated: true, sound: false, vibration: false, guided: false });
     const at = async (want, timeout) => { try { await waitState(want, timeout); } catch { const q = await snap(c); throw new Error(`wanted ${want}: ${JSON.stringify({ state: q.state, mode: q.mode, level: q.level, shots: q.shots, guided: q.settings.guided })}`); } };
+    await at('menu');
+    await c.click('#play-ai');
     await at('select', 15000);
-    expect((await snap(c)).mode === 'guided', 'first launch opens the warm-up');
+    expect((await snap(c)).mode === 'guided', 'the first game start opens the warm-up');
     for (let step = 0; step < 3; step++) {
       await at('select', 15000);
       await pickLauncher(c);
@@ -1775,6 +1889,7 @@ try {
 
   await check('only an on-screen match can be taken over: a first-run tab in the warm-up ignores another tab saving a match', async () => {
     await fresh(c, base, '?seed=2', { sound: false, vibration: false });
+    await c.click('#play-ai');
     await waitState('select', 15000);
     const other = JSON.stringify({ mode: 'ai', owner: 'tab-b', beat: Date.now(), match: { wins: { player: 0, enemy: 0 }, history: [], rounds: 5, toWin: 3, winner: null }, setup: {}, matchSeed: 1, round: { seed: 1, turnCount: 1, turnSide: 'player', world: null } });
     await c.evaluate(`localStorage.setItem('wiggle-bonk.run.v1', ${JSON.stringify(other)}); window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: ${JSON.stringify(other)} })); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); true`);

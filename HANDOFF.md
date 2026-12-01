@@ -7,13 +7,14 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v19'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
-| Screenshots | `docs/screenshots/<W>x<H>/`, 29 screens per viewport, from `tests/screenshots.mjs`. `01-warm-up-calibrate-offer` is not captured yet. |
+| Service worker | `CACHE = 'wiggle-bonk-v20'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Screenshots | `docs/screenshots/<W>x<H>/`, 29 screens per viewport, from `tests/screenshots.mjs`. They predate the How to play chooser, the restored cards, the Dodge choice bar, upright flipped icons and cap-trimmed text. `01-warm-up-calibrate-offer` is not captured yet. Regenerate with `npm run shots`. |
 | Power-ups | Shield, Split and Freeze are per-shot, not timed, so there is no duration ring. Dodge is armed on a blip and hidden from the opponent until it fires. Each has an on-board indicator (`docs/RULES.md`). |
-| Dodge to playtest | `DODGE` in `src/logic.js` (reach, hop, catch-up weight, grant threshold). Screenshots and frame-rate figures predate Dodge and the `arm` state. |
+| Dodge to playtest | `DODGE` in `src/logic.js` (reach, hop, catch-up weight, grant threshold). Screenshots and frame-rate figures predate Dodge and the `arm` state. Arming is explicit: blip, then Left or Right, then Confirm (`beginArm`, `confirmArm` in `src/main.js`). |
 | Tilt on a phone | Emulated in headless Chrome with mobile metrics, touch input and synthetic `deviceorientation` events, including a stubbed iOS `requestPermission` (`mobile tilt` check in `tests/browser.mjs`). It covers tilt as default, tap-anywhere bonk with Pause still working, calibrated sensitivity at four lean ranges and steering proportional to lean. Hands-on feel on a physical phone remains a manual check for the user. |
 | Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
-| Control-mode copy | Warm-up prompts and hints (`guidedCopy`, `guidedPrompt` in `src/campaign.js`) use tilt wording while tilt steering has a reading, and touch wording otherwise. They repaint the moment the first tilt reading arrives. |
+| Control-mode copy | Warm-up prompts and hints (`guidedCopy`, `guidedPrompt` in `src/campaign.js`) use tilt wording while tilt steering has a reading, and touch wording otherwise. Card copy and art follow `copyMode` and `TUTORIAL_COPY` in `src/rules.js`. Both repaint the moment the first tilt reading arrives. |
+| Onboarding | First launch opens the menu. The first game start runs the warm-up. The menu help button opens How to play (Read cards, Play warm-up). |
 | Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
 
 ## Verification
@@ -21,7 +22,7 @@
 | Figure | Value | Source |
 |---|---|---|
 | Unit tests | 108 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
-| Browser checks | 70 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
+| Browser checks | 72 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
 | Layout | Zero layout issues on 36 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
 | Frame rate | 60 fps in every scenario at 6x and 4x CPU throttling, details in `docs/perf/RESULTS.md` | `tests/perf.mjs` on commit `e5f9fcf`, 2026-12-01, demiurge |
 | Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |
@@ -39,7 +40,7 @@ Every key, what it holds and how it migrates is listed once, in `docs/RULES.md` 
 | Path | Role |
 |---|---|
 | `src/logic.js` | Pure, seeded rules. Clamping, world generation, placement, comet physics, power-ups, tap rule, AI, matches, daily seed, saved-match validation and resume decisions, near-gobbler test, share grid. |
-| `src/rules.js` | Dependency table. Setup options and needs, presets and setup migration, effective setups, daily setup, Surprise me, tilt settings, unlocks, Back rules. |
+| `src/rules.js` | Dependency table. Setup options and needs, presets and setup migration, effective setups, daily setup, Surprise me, tilt settings, card copy per control mode, unlocks, Back rules. |
 | `src/campaign.js` | Puzzles, the guided warm-up, stars and progress |
 | `src/wardrobe.js` | Outfits and win stats |
 | `src/terrain.js` | Pure, seeded scenery and terrain colours, including the colour-blind meadow tints |

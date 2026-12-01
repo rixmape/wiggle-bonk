@@ -17,7 +17,7 @@ const PAUSABLE = new Set([...GAME_STATES, 'round', 'handoff']);
 const MATCH_STATES = new Set([...PAUSABLE, 'paused']);
 const BOARD_STATES = new Set([...GAME_STATES, 'paused', 'over', 'round', 'levelover']);
 const SCREENS = {
-  menu: 'menu', settings: 'settings', calibrate: 'calibrate', setup: 'setup', campaign: 'campaign', wardrobe: 'wardrobe',
+  menu: 'menu', help: 'help', tutorial: 'tutorial', settings: 'settings', calibrate: 'calibrate', setup: 'setup', campaign: 'campaign', wardrobe: 'wardrobe',
   handoff: 'handoff', paused: 'pause', round: 'round', over: 'over', levelover: 'levelover',
 };
 const RESOLVE_TIME = 1.35;
@@ -150,6 +150,7 @@ function setState(state) {
   $('hud').classList.toggle('flipped', app.flip);
   $('prompt').hidden = !GAME_STATES.has(state);
   $('placebar').hidden = state !== 'place';
+  $('armbar').hidden = state !== 'arm';
   $('placehint').hidden = state !== 'place';
   $('prompt').querySelector('.promptrow').hidden = state === 'place';
   if (state !== 'aim') fieldTouches.clear();
@@ -279,7 +280,8 @@ function refreshPrompt() {
     const ask = app.mode === 'pvp' ? `${sideName(app.turnSide)}, tap a blip to launch` : app.daily ? 'Your turn! Tap a blip' : 'Your turn! Tap a blip to launch';
     setPill(text, ask);
   } else if (app.state === 'arm') {
-    setPill(text, `${app.mode === 'pvp' ? `${sideName(app.arm.side)}, hide` : 'Hide'} your Dodge: tap a blip's left or right side`);
+    const who = app.mode === 'pvp' ? `${sideName(app.arm.side)}, ` : '';
+    setPill(text, app.arm.index === null ? `${who}pick a blip to hide your Dodge` : !app.arm.dir ? `${who}choose which way it hops` : 'Press Confirm to hide it');
   } else if (app.state === 'resolve') {
     text.textContent = app.resolveText;
   } else if (app.state === 'ai') {
@@ -419,13 +421,43 @@ function needsArming(side) {
 
 /** Lets a human hide their dodge on one of their blips, then continues. */
 function beginArm(side, then) {
-  app.arm = { side, then };
+  app.arm = { side, then, index: null, dir: 0 };
   app.select = { side, cursor: L.aliveIndices(app.world, side)[0], showCursor: app.keyboard };
   setState('arm');
+  paintArm();
 }
 
-function armAt(index, dir) {
-  const { side, then } = app.arm;
+/** World hop direction for a direction on screen, which a flipped board mirrors. */
+const worldDir = (screenDir) => (app.flip ? -screenDir : screenDir);
+
+function paintArm() {
+  if (!app.arm) return;
+  const screenDir = worldDir(app.arm.dir);
+  $('arm-left').setAttribute('aria-pressed', String(app.arm.index !== null && screenDir === -1));
+  $('arm-right').setAttribute('aria-pressed', String(app.arm.index !== null && screenDir === 1));
+  for (const id of ['arm-left', 'arm-right']) $(id).disabled = app.arm.index === null;
+  $('arm-confirm').disabled = app.arm.index === null || !app.arm.dir;
+  refreshPrompt();
+  wake();
+}
+
+function pickArmBlip(index) {
+  app.arm.index = index;
+  app.select.cursor = index;
+  app.select.showCursor = true;
+  juice.sfx.click();
+  paintArm();
+}
+
+function pickArmDir(screenDir) {
+  if (!app.arm || app.arm.index === null) return;
+  app.arm.dir = worldDir(screenDir);
+  paintArm();
+}
+
+function confirmArm() {
+  if (!app.arm || app.arm.index === null || !app.arm.dir) return;
+  const { side, then, index, dir } = app.arm;
   app.world = L.armDodge(app.world, side, index, dir);
   app.arm = null;
   app.select = null;
@@ -865,7 +897,7 @@ function stillFrame(showWorld) {
   const moving = app.particles.length > 0 || app.shake > 0 || (app.turn && app.turn.phase === 'trace');
   if (moving || !motionCalm()) return null;
   const drag = app.place?.drag;
-  return [app.state, app.world, app.turn, app.flip, app.place?.bases, drag?.x, drag?.y, drag?.invalid, app.select?.cursor, app.select?.showCursor, settings.palette, renderer.view.cw, renderer.view.ch];
+  return [app.state, app.world, app.turn, app.flip, app.place?.bases, drag?.x, drag?.y, drag?.invalid, app.select?.cursor, app.select?.showCursor, app.arm?.index, app.arm?.dir, settings.palette, renderer.view.cw, renderer.view.ch];
 }
 const sameFrame = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -891,6 +923,7 @@ function sceneNow() {
     place: app.state === 'place' ? app.place : null,
     select: app.state === 'select' || app.state === 'arm' ? app.select : null,
     dodgeSides: dodgeSides(),
+    armPreview: app.state === 'arm' && app.arm.index !== null && app.arm.dir ? { side: app.arm.side, index: app.arm.index, dir: app.arm.dir } : null,
     hideSide: app.place && (app.mode === 'pvp' || app.state === 'place') ? L.opponent(app.place.side) : null,
     tapLabel: app.state === 'aim',
     tapGuide: settings.tapGuide,
@@ -942,7 +975,7 @@ function onPress(p, pointerId, clientX) {
   } else if (app.state === 'arm') {
     const own = app.world.bases[app.arm.side];
     const i = L.baseAt(own.map((b) => (b.alive ? b : { ...b, r: -999 })), p, 22);
-    if (i >= 0) armAt(i, p.x < own[i].x ? -1 : 1);
+    if (i >= 0) pickArmBlip(i);
   } else if (app.state === 'aim' && !tiltSteering()) {
     fieldTouches.set(pointerId, fieldHalf(clientX));
     canvas.setPointerCapture?.(pointerId);
@@ -1004,6 +1037,13 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (R.backTarget(app.state, backContext())) { e.preventDefault(); goBack(); } return; }
   if ((app.state === 'round' || app.state === 'handoff') && (e.key === 'Enter' || e.key === ' ') && !document.activeElement?.closest?.('button')) { e.preventDefault(); continueScene(); return; }
   if (!GAME_STATES.has(app.state)) return;
+  if (app.state === 'arm' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement?.closest?.('#armbar')) {
+    e.preventDefault();
+    const screenDir = e.key === 'ArrowLeft' ? -1 : 1;
+    pickArmDir(screenDir);
+    $(screenDir < 0 ? 'arm-left' : 'arm-right').focus();
+    return;
+  }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     keys.add(e.key);
@@ -1015,13 +1055,17 @@ window.addEventListener('keydown', (e) => {
       const sorted = [...alive].sort((a, b) => app.world.bases[app.turnSide][a].x - app.world.bases[app.turnSide][b].x);
       const at = sorted.indexOf(app.select.cursor);
       app.select.cursor = sorted[(at + step + sorted.length) % sorted.length];
+      if (app.state === 'arm') pickArmBlip(app.select.cursor);
     }
   }
   if (e.key === ' ' || e.key === 'Enter') {
     if (document.activeElement?.closest?.('button')) return;
     e.preventDefault();
     if (app.state === 'select' && app.select.cursor !== undefined) launch(app.select.cursor);
-    else if (app.state === 'arm' && app.select.cursor !== undefined) armAt(app.select.cursor, L.roomierDir(app.world, app.arm.side, app.select.cursor));
+    else if (app.state === 'arm') {
+      if (app.arm.index === null && app.select.cursor !== undefined) pickArmBlip(app.select.cursor);
+      if (app.arm.dir) confirmArm(); else $('arm-left').focus();
+    }
     else if (app.state === 'aim') humanTap();
   }
 });
@@ -1029,6 +1073,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.key));
 window.addEventListener('blur', () => keys.clear());
 /** Repaints control-mode copy and art the moment the first tilt reading arrives. */
 function onFirstTilt() {
+  if (app.state === 'tutorial') paintTut();
   if (GAME_STATES.has(app.state)) refreshPrompt();
   wake();
 }
@@ -1102,6 +1147,7 @@ function goBack() {
   if (!target) return;
   if (app.state === 'calibrate') { leaveCalibrate(); return; }
   if (target === 'menu') toMenu();
+  else if (target === 'help') openHelp();
   else if (target === 'settings') openSettings();
   else if (target === 'setup') { leaveMatch(); openSetup(puzzleMode() || app.mode === 'demo' ? 'ai' : app.mode); }
   else if (target === 'campaign') { leaveMatch(); openCampaign(); }
@@ -1110,6 +1156,9 @@ function goBack() {
 }
 for (const btn of document.querySelectorAll('[data-back]')) btn.addEventListener('click', goBack);
 $('place-back').addEventListener('click', goBack);
+$('arm-left').addEventListener('click', () => pickArmDir(-1));
+$('arm-right').addEventListener('click', () => pickArmDir(1));
+$('arm-confirm').addEventListener('click', confirmArm);
 
 $('pause-btn').addEventListener('click', openPause);
 $('resume-btn').addEventListener('click', resume);
@@ -1300,7 +1349,9 @@ async function play(mode) {
   }
 }
 for (const [id, mode] of [['play-ai', 'ai'], ['play-pvp', 'pvp'], ['play-daily', 'daily']]) $(id).addEventListener('click', () => openSetup(mode));
-$('open-warmup').addEventListener('click', () => startGuided(0, 'menu'));
+$('open-help').addEventListener('click', openHelp);
+$('help-cards').addEventListener('click', openTutorial);
+$('help-warmup').addEventListener('click', () => startGuided(0, 'menu'));
 $('open-settings').addEventListener('click', openSettings);
 $('open-campaign').addEventListener('click', openCampaign);
 $('open-wardrobe').addEventListener('click', openWardrobe);
@@ -1500,6 +1551,58 @@ function openWardrobe() {
   for (const card of $('outfits').children) drawBlipPreview(card.querySelector('canvas'), 'player', card.dataset.outfit);
 }
 const wornOutfitId = () => { const o = Wd.outfitById(settings.outfit); return R.outfitOption(o, loadStatsCached()).enabled && o.id !== 'none' ? o.id : null; };
+
+const carousel = $('carousel');
+const cards = [...carousel.children];
+let tutIndex = 0;
+let tutSteered = 0;
+cards.forEach((_, i) => {
+  const dot = document.createElement('button');
+  dot.setAttribute('aria-label', `Card ${i + 1}`);
+  dot.addEventListener('click', () => goTut(i));
+  $('dots').append(dot);
+});
+
+function openHelp() {
+  setState('help');
+}
+
+function paintTut() {
+  $('tut-count').textContent = `${tutIndex + 1} / ${cards.length}`;
+  [...$('dots').children].forEach((d, i) => d.setAttribute('aria-current', String(i === tutIndex)));
+  $('tut-prev').disabled = tutIndex === 0;
+  $('tut-next').textContent = tutIndex === cards.length - 1 ? 'Done' : 'Next';
+  body.dataset.tutorialStep = String(tutIndex);
+  const mode = R.copyMode(settings.tiltSteer, hasTilt());
+  const copy = R.TUTORIAL_COPY[mode];
+  body.dataset.steerCopy = mode;
+  $('tut-steer-title').textContent = copy.steerTitle;
+  $('tut-steer-text').textContent = copy.steerText;
+  $('tut-bonk-text').textContent = copy.bonkText;
+}
+
+function goTut(i) {
+  tutIndex = clamp(i, 0, cards.length - 1);
+  tutSteered = performance.now();
+  carousel.scrollTo({ left: cards[tutIndex].offsetLeft - cards[0].offsetLeft, behavior: motionCalm() ? 'instant' : 'smooth' });
+  paintTut();
+}
+
+carousel.addEventListener('scroll', () => {
+  if (carousel.clientWidth === 0 || app.state !== 'tutorial' || performance.now() - tutSteered < 700) return;
+  const i = clamp(Math.round(carousel.scrollLeft / carousel.clientWidth), 0, cards.length - 1);
+  if (i !== tutIndex && Math.abs(carousel.scrollLeft - (cards[i].offsetLeft - cards[0].offsetLeft)) < 4) { tutIndex = i; paintTut(); }
+}, { passive: true });
+
+function openTutorial() {
+  setState('tutorial');
+  tutIndex = 0;
+  carousel.scrollLeft = 0;
+  paintTut();
+}
+
+$('tut-next').addEventListener('click', () => (tutIndex === cards.length - 1 ? openHelp() : goTut(tutIndex + 1)));
+$('tut-prev').addEventListener('click', () => goTut(tutIndex - 1));
 
 const form = $('settings-form');
 const TOGGLES = ['tiltSteer', 'tapGuide', 'sound', 'vibration'];
@@ -1706,7 +1809,7 @@ window.wiggleBonk = Object.freeze({
 });
 
 const MAX_STEP = 0.1;
-const RESTING = new Set(['menu', 'settings', 'setup', 'campaign', 'wardrobe', 'paused', 'over', 'levelover', 'handoff']);
+const RESTING = new Set(['menu', 'help', 'tutorial', 'settings', 'setup', 'campaign', 'wardrobe', 'paused', 'over', 'levelover', 'handoff']);
 /** True when nothing on screen changes until the next input, so the frame loop can stop. */
 const resting = () => app.mode !== 'demo' && (RESTING.has(app.state) || app.state === 'round') && app.drawn !== null && !app.particles.length;
 
@@ -1731,7 +1834,6 @@ function wake() {
 
 if (demo) startMatch('demo');
 else if (bootAction === 'resume') resumeRun(bootRun);
-else if (!settings.guided) startGuided(0, 'ai');
 else toMenu();
 wake();
 

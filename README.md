@@ -15,7 +15,7 @@ Steer a tiny comet past toothy gobblers and BONK the googly blips on the other s
 
 Watch out! Gobblers in the middle bog eat comets, and a comet that leaves the field is lost. Bonk every enemy blip to win the round, and win most rounds to take the match.
 
-New here? The game opens on a three-shot warm-up that teaches launching, steering and the edge rule, one prompt at a time. The help button on the menu replays it.
+New here? Your first game starts with a three-shot warm-up that teaches launching, steering and the edge rule, one prompt at a time. The help button on the menu opens How to play: **Read cards** flips through seven picture cards, **Play warm-up** replays the warm-up.
 
 ## Modes
 
@@ -30,7 +30,7 @@ New here? The game opens on a three-shot warm-up that teaches launching, steerin
 
 | Feature | What it does |
 |---|---|
-| Power-ups | Fly through a hexagon to grab it. A Shield beats one gobbler, a Split forks your comet and a Freeze stops wandering gobblers, each for one shot. A Dodge hides a secret sidestep on one of your blips that makes the next enemy comet go "Nope!". |
+| Power-ups | Fly through a hexagon to grab it. A Shield beats one gobbler, a Split forks your comet and a Freeze stops wandering gobblers, each for one shot. A Dodge hides a secret sidestep on one of your blips that makes the next enemy comet go "Nope!": pick the blip, press Left or Right, then Confirm. |
 | Board themes | Meadow plays it straight, Ice keeps your comet turning after you let go and Windy pushes it sideways |
 | Quick setup | Pick Easy, Medium or Hard in one tap, or open Custom to tune every knob |
 | Wardrobe | Win matches and earn puzzle stars to dress your blips in bow ties, shades and more |

@@ -69,6 +69,11 @@ function makeCircle(ctx) {
   };
 }
 
+/** How far above a blip's centre the dodge arrow floats, in blip radii, clear of the antenna and the field edges. */
+const DODGE_MARK_RISE = 2;
+/** Hop arrow geometry at unit scale, pointing right: a quadratic shaft, a rounded head, the shaft width and the head corner radius. */
+const HOP_ARROW = Object.freeze({ shaft: [[-12, 9], [-4, -9], [5, -3]], head: [[11.7, 1.4], [0.3, 0.5], [6.4, -8.7]], width: 4.2, round: 1.2 });
+
 /** Fork strokes of the split badge as unit-radius polylines, kept well inside the hexagon. */
 export const FORK = Object.freeze({ scale: 0.74, width: 6, lines: [[[0, 0.58], [0, 0], [-0.44, -0.52]], [[0, 0], [0.44, -0.52]]] });
 
@@ -381,8 +386,7 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
       ctx.lineWidth = 2.6;
       ctx.stroke();
     } else if (look.shape === 'hop') {
-      hopArrow(r * 0.62, 5.6, PALETTE.ink);
-      hopArrow(r * 0.62, 2.6, PALETTE.paper);
+      hopArrow(r / 19, PALETTE.paper, 2.2);
     } else {
       ctx.lineWidth = 4.2;
       ctx.beginPath();
@@ -393,26 +397,48 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     }
   }
 
-  function hopArrow(k, width, color) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(-k * 0.85, k * 0.55);
-    ctx.quadraticCurveTo(-k * 0.2, -k * 1.1, k * 0.7, -k * 0.05);
-    ctx.moveTo(k * 0.2, -k * 0.2); ctx.lineTo(k * 0.72, -k * 0.02); ctx.lineTo(k * 0.62, -k * 0.58);
-    ctx.stroke();
-  }
-
-  /** The owner's secret marker for an armed dodge: a pulsing hop arrow beside the blip, pointing the way it will jump. */
-  function dodgeMark(b, dir, ta) {
+  /** A smooth rounded hop arrow pointing right, its shaft and head filled with fill inside one outline of the given width. */
+  function hopArrow(k, fill, outline = 3) {
+    const { shaft, head, width } = HOP_ARROW;
     ctx.save();
-    ctx.translate(b.x + dir * (b.r + 13), b.y - b.r * 0.2 + Math.sin(ta * 5) * 1.5);
-    ctx.scale(dir, 1);
+    ctx.scale(k, k);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.setLineDash([]);
-    hopArrow(11, 6, PALETTE.ink);
-    hopArrow(11, 3, PALETTE.melonSoft);
+    const tracePath = () => {
+      ctx.beginPath();
+      ctx.moveTo(...shaft[0]);
+      ctx.quadraticCurveTo(...shaft[1], ...shaft[2]);
+    };
+    const traceHead = () => {
+      ctx.beginPath();
+      head.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+    };
+    for (const [color, grow] of [[PALETTE.ink, (outline * 2) / k], [fill, 0]]) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      tracePath();
+      ctx.lineWidth = width + grow;
+      ctx.stroke();
+      traceHead();
+      ctx.lineWidth = HOP_ARROW.round * 2 + grow;
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The owner's secret marker for an armed dodge: a gently swaying hop arrow over the blip's head, upright for the viewer and pointing the way it will jump on screen. */
+  function dodgeMark(b, dir, ta, flip) {
+    const screenDir = flip ? -dir : dir;
+    const sway = (Math.sin(ta * 3) + 1) * 1.6;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    if (flip) ctx.rotate(Math.PI);
+    ctx.translate(screenDir * (b.r * 0.55 + sway), -(b.r * DODGE_MARK_RISE + 10) + Math.sin(ta * 3 + 1) * 1.2);
+    ctx.scale(screenDir, 1);
+    hopArrow(1, PALETTE.melonSoft);
     ctx.restore();
   }
 
@@ -422,12 +448,13 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.closePath();
   }
 
-  function power(p, t, ta) {
+  function power(p, t, ta, flip = false) {
     const look = POWER_LOOK[p.kind];
     if (!look) return;
     const r = POWER.r * (1 + Math.sin(ta * 4 + p.x) * 0.05);
     ctx.save();
     ctx.translate(p.x, p.y);
+    if (flip) ctx.rotate(Math.PI);
     circle(0, 2, r + 6);
     ctx.fillStyle = 'rgba(255,246,227,0.9)';
     ctx.fill();
@@ -490,7 +517,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   const view = { scale: 1, ox: 0, oy: 0, dpr: 1, cw: 1, ch: 1, left: 0, top: 0 };
   const stats = {
     overscan: 0, faceOnTop: false, labelBoxes: [], holes: 0, holePositions: [], labels: 0, rings: 0, shake: { x: 0, y: 0 }, bases: { player: 0, enemy: 0 }, puddles: [],
-    powers: [], shields: 0, branches: 0, frozen: false, theme: 'meadow', streaks: 0, outfits: 0, shapes: {}, dodges: [],
+    powers: [], shields: 0, branches: 0, frozen: false, theme: 'meadow', streaks: 0, outfits: 0, shapes: {}, dodges: [], dodgeMarks: [],
     frames: 0, backPaints: 0, dpr: 1, palette: 'standard', idlePulse: false,
   };
   const look = { team: TEAM_COLORS.standard };
@@ -978,7 +1005,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
 
 
   /** A tiny comet at the tip with a short fading sparkle tail along the recent path. */
-  function comet(branch, side, t, shield) {
+  function comet(branch, side, t, shield, flip) {
     const tip = tipOf(branch);
     const pts = branch.points;
     mark(tip.x, tip.y, 46);
@@ -1033,16 +1060,17 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 2;
     ctx.stroke();
-    circle(tip.x - COMET_R * 0.3, tip.y - COMET_R * 0.3, COMET_R * 0.3);
+    const shine = flip ? 0.3 : -0.3;
+    circle(tip.x + COMET_R * shine, tip.y + COMET_R * shine, COMET_R * 0.3);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.restore();
   }
 
-  function cometTurn(turn, t) {
+  function cometTurn(turn, t, flip) {
     if (turn.phase !== 'trace') return;
-    comet(turn, turn.side, t, turn.shield);
-    if (turn.twin) comet(turn.twin, turn.side, t, turn.shield);
+    comet(turn, turn.side, t, turn.shield, flip);
+    if (turn.twin) comet(turn.twin, turn.side, t, turn.shield, flip);
   }
 
   function particles(list, flip) {
@@ -1137,7 +1165,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     const { world, turn, flip, t, shake = 0, calm = false } = scene;
     const ta = calm ? 0 : t;
     const { dpr, scale, ox, oy } = view;
-    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, idlePulse: false, dodges: [] });
+    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, idlePulse: false, dodges: [], dodgeMarks: [], flipped: Boolean(flip) });
     stats.frames += 1;
     stats.shake = shakeOffset(calm ? 0 : shake, t);
     const theme = world?.theme ?? scene.theme ?? 'meadow';
@@ -1166,12 +1194,13 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
       mark((z.left + z.right) / 2, (z.top + z.bottom) / 2, (z.right - z.left) / 2 + 6, (z.bottom - z.top) / 2 + 6);
       zoneGuide(scene.place.side, ta);
     } else {
-      (world.powers ?? []).forEach((p, i) => { if (!turn || !turn.taken.includes(i)) { mark(p.x, p.y + 2, POWER.r * 1.6 + 10); paint.power(p, t, ta); stats.powers.push(p.kind); } });
+      (world.powers ?? []).forEach((p, i) => { if (!turn || !turn.taken.includes(i)) { mark(p.x, p.y + 2, POWER.r * 1.6 + 10); paint.power(p, t, ta, flip); stats.powers.push(p.kind); } });
       holes.forEach((h, i) => { mark(h.x, h.y + 2, Math.max(4, h.r + GOBBLER_RIM) + 16); gobbler(h, i, ta, flip, frozen); stats.holes += 1; stats.holePositions.push({ x: h.x, y: h.y, r: h.r }); });
     }
     const tips = turn && turn.phase === 'trace' ? [tipOf(turn), ...(turn.twin ? [tipOf(turn.twin)] : [])] : [];
     const labels = [];
     const top = [];
+    const marks = [];
     for (const side of ['enemy', 'player']) {
       const placing = scene.place && scene.place.side === side;
       if (scene.hideSide === side) continue;
@@ -1204,11 +1233,18 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
         if (scene.idle && scene.idle.side === side && scene.idle.index === i && b.alive) idleRing(drawn, t - scene.idle.since);
         if (glow) top.push([drawn, i, side, opts]);
         else paint.blip(drawn, i, side, t, ta, opts);
-        const armed = (scene.dodgeSides ?? []).includes(side) ? world.dodges?.[side] : null;
-        if (armed && armed.index === i && b.alive && !placing) { mark(drawn.x + armed.dir * (b.r + 13), drawn.y, 20); paint.dodgeMark(drawn, armed.dir, ta); stats.dodges.push(side); }
+        const preview = scene.armPreview?.side === side ? scene.armPreview : null;
+        const armed = preview ?? ((scene.dodgeSides ?? []).includes(side) ? world.dodges?.[side] : null);
+        if (armed && armed.index === i && b.alive && !placing) marks.push([drawn, armed.dir, side, i]);
       });
     }
-    if (turn) cometTurn(turn, t);
+    for (const [b, dir, side, i] of marks) {
+      mark(b.x, b.y + (flip ? 1 : -1) * (b.r * DODGE_MARK_RISE + 10), b.r + 22);
+      paint.dodgeMark(b, dir, ta, flip);
+      stats.dodges.push(side);
+      stats.dodgeMarks.push({ side, index: i, screenDir: flip ? -dir : dir });
+    }
+    if (turn) cometTurn(turn, t, flip);
     for (const [b, i, side, opts] of top) { paint.blip(b, i, side, t, ta, opts); stats.faceOnTop = true; }
     particles(scene.particles ?? [], flip);
     for (const l of labels) { label(l.text, l.p, flip); stats.labels += 1; }

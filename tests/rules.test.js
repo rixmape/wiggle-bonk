@@ -151,17 +151,19 @@ test('outfits unlock from stars and wins with a friendly reason', () => {
 });
 
 test('Back always leads somewhere sensible: screens go where they came from, play pauses, pause resumes', () => {
-  const states = ['settings', 'calibrate', 'setup', 'campaign', 'wardrobe', 'place', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round', 'paused', 'over', 'levelover'];
-  const targets = new Set(['menu', 'settings', 'guided', 'setup', 'campaign', 'paused', 'resume']);
+  const states = ['help', 'tutorial', 'arm', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe', 'place', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round', 'paused', 'over', 'levelover'];
+  const targets = new Set(['menu', 'help', 'settings', 'guided', 'setup', 'campaign', 'paused', 'resume']);
   for (const state of states) for (const mode of MODES) for (const freshMatch of [true, false]) for (const from of ['menu', 'settings', 'guided']) {
     const t = backTarget(state, { mode, freshMatch, calibReturn: from });
     assert.ok(targets.has(t), `${state} -> ${t}`);
     assert.notEqual(t, state);
-    if (['select', 'aim', 'ai', 'resolve', 'handoff', 'round'].includes(state)) assert.equal(t, 'paused');
+    if (['arm', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round'].includes(state)) assert.equal(t, 'paused');
   }
   assert.equal(backTarget('menu'), null);
   assert.equal(backTarget('boot'), null);
   assert.equal(backTarget('paused'), 'resume');
+  assert.equal(backTarget('tutorial'), 'help', 'the cards return to the How to play chooser');
+  assert.equal(backTarget('help'), 'menu');
   assert.equal(backTarget('place', { freshMatch: true, mode: 'ai' }), 'setup');
   assert.equal(backTarget('place', { freshMatch: false, mode: 'pvp' }), 'paused', 'player 2 never backs into player 1\'s secret placement');
   assert.equal(backTarget('calibrate', { calibReturn: 'guided' }), 'guided', 'calibration opened from the warm-up returns to it');

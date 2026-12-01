@@ -48,6 +48,7 @@ async function capture(vp) {
   };
   try {
     await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
+    await c.click('#play-ai');
     await waitState(c, 'select', 15000);
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
     await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
@@ -58,6 +59,14 @@ async function capture(vp) {
 
     await fresh(c, base, '?seed=18', seen);
     await shot('03-menu', 1200);
+    await c.click('#open-help');
+    await shot('03-how-to-play', 700);
+    await c.click('#help-cards');
+    for (let i = 0; i < 7; i++) {
+      if (i) await c.click('#tut-next');
+      await shot(`03-card-${i + 1}`, 1100);
+    }
+    await fresh(c, base, '?seed=18', seen);
     await setSettings(c, {});
     await shot('04-settings', 700);
     await back();
