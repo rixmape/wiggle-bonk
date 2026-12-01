@@ -5,6 +5,8 @@ import {
 } from './flows.mjs';
 import { createWorld, placeGobblers, dailySeed, dateKey, roundSeed, playAiTurn, rng, turnSeed } from '../src/logic.js';
 import { setupOption, SETUP_KEYS, dailySetup, boardFor, clampSetup } from '../src/rules.js';
+import { SETTINGS_SPEC } from '../src/logic.js';
+import { leanFromUp, upFromAngles, sensitivityFromRange, steerFromLean } from '../src/tilt.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -103,15 +105,114 @@ try {
     await waitState('tutorial');
     expect(await c.evaluate('document.body.dataset.tutorialStep') === '0', 'tutorial restarts at step 1');
     const copy = await c.evaluate("document.getElementById('carousel').textContent");
-    expect(/Hold a side to steer/.test(copy) && /BONK!/.test(copy) && /Tilt to steer/.test(copy) && /Shield/.test(copy), 'tutorial teaches half-screen steering, BONK, tilt option and power-ups');
+    expect(/Tilt to steer/.test(copy) && !/Hold a side to steer/.test(copy) && /No tilt sensor\? Hold a side/.test(copy) && /Tap anywhere/.test(copy) && /Shield/.test(copy), 'before tilt is known the tutorial teaches tilt, tap-anywhere BONK, the touch fallback and power-ups');
     expect(await c.evaluate("document.getElementById('tut-back').getAttribute('aria-label')") === 'Back to menu' && !(await c.evaluate("document.getElementById('tut-skip')")), 'Back names the menu and there is no duplicate Skip');
     expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
     await c.click('#tut-back');
     await waitState('menu');
+    await fresh(c, base, '?seed=14', { tiltSteer: false, tiltChosen: true });
+    const offCopy = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('carousel').textContent]");
+    expect(offCopy[0] === 'touch' && /Hold a side to steer/.test(offCopy[1]) && /Hit BONK! right then/.test(offCopy[1]) && !/Tap anywhere/.test(offCopy[1]), `tilt off teaches touch steering: ${offCopy[0]}`);
     await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
-    for (let i = 0; i < 6; i++) await c.click('#tut-next');
+    await c.click('#tut-next');
+    await c.waitFor('document.body.dataset.tutorialStep === "1"');
+    const tiltCopy = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('carousel').textContent]");
+    const touchCopy = tiltCopy[1].match(/[^.]*(Hold a side|half of the screen|BONK! button|Steering by touch)[^.]*/);
+    expect(tiltCopy[0] === 'tilt' && /Tilt to steer/.test(tiltCopy[1]) && /Tap anywhere/.test(tiltCopy[1]) && !touchCopy, `tilt mode tutorial shows no touch-steering copy: ${tiltCopy[0]} ${touchCopy?.[0]}`);
+    for (let i = 1; i < 6; i++) await c.click('#tut-next');
     await waitState('calibrate');
+  });
+
+  await check('tutorial pictures follow the control mode and repaint on the first tilt reading', async () => {
+    const shown = "(() => { const vis = (sel) => [...document.querySelectorAll(sel)].map((el) => getComputedStyle(el).display !== 'none'); return { mode: document.body.dataset.steerCopy, tilt: vis('.tut-card .art-tilt'), touch: vis('.tut-card .art-touch'), steer: document.getElementById('tut-steer-text').textContent, bonk: document.getElementById('tut-bonk-text').textContent }; })()";
+    await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
+    const before = await c.evaluate(shown);
+    expect(before.mode === 'auto' && before.tilt.length === 2 && before.tilt.every(Boolean) && before.touch.length === 2 && !before.touch.some(Boolean), `auto shows tilt art: ${JSON.stringify(before)}`);
+    await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
+    const after = await c.evaluate(shown);
+    expect(after.mode === 'tilt' && after.tilt.every(Boolean) && !/No tilt sensor/.test(after.steer) && !/BONK! button/.test(after.bonk) && await c.evaluate('document.body.dataset.tutorialStep') === '0', `first reading repaints at once: ${JSON.stringify(after)}`);
+    await fresh(c, base, '?seed=14', { tiltSteer: false, tiltChosen: true });
+    const off = await c.evaluate(shown);
+    expect(off.mode === 'touch' && off.touch.every(Boolean) && !off.tilt.some(Boolean), `touch shows held half and BONK art: ${JSON.stringify(off)}`);
+  });
+
+  await check('mobile tilt: default on, iOS permission asked, tap anywhere bonks, Pause pauses, calibration and steering scale with lean', async () => {
+    const ios = await c.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__perm = 0; for (const Api of [window.DeviceOrientationEvent, window.DeviceMotionEvent]) if (Api) Api.requestPermission = async () => { window.__perm++; return 'granted'; };" });
+    await c.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    c.input.touch = true;
+    const leanOf = (gamma) => leanFromUp(upFromAngles(40, gamma), 0);
+    const hold = (gamma) => c.evaluate(`(() => { clearInterval(window.__tilt); window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: ${gamma} })), 30); return true; })()`);
+    const touchCentre = async (sel) => { const p = await centre(c, sel); await c.tapAt(p.x, p.y); };
+    try {
+      await fresh(c, base, '?seed=13', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+      const s0 = await snap(c);
+      expect(await c.evaluate("document.body.classList.contains('touch')") && s0.settings.tiltSteer === true, `touch phone defaults to tilt: ${s0.settings.tiltSteer}`);
+
+      const sens = [];
+      for (const [neutral, right, left] of [[0, 8, 8], [4, 18, 14], [-3, 32, 28], [2, 60, 50]]) {
+        await fresh(c, base, '?seed=17', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false, tiltSteer: true, tiltChosen: true });
+        await c.click('#open-settings');
+        await c.click('#open-calibrate');
+        await waitState('calibrate');
+        for (const [step, gamma] of [['right', neutral], ['left', neutral + right], ['test', neutral - left]]) {
+          await hold(gamma);
+          await sleep(120);
+          await touchCentre('#calib-set');
+          await c.waitFor(`document.getElementById('calibrate').dataset.step === '${step}'`, 3000);
+        }
+        await touchCentre('#calib-set');
+        await waitState('settings', 3000);
+        const saved = await c.evaluate("JSON.parse(localStorage.getItem('wiggle-bonk.settings.v1'))");
+        const n = leanOf(neutral);
+        const want = sensitivityFromRange(leanOf(neutral + right) - n, n - leanOf(neutral - left), SETTINGS_SPEC.tiltSensitivity);
+        expect(Math.abs(saved.neutralTilt - n) < 0.5 && saved.tiltSensitivity === want && want >= SETTINGS_SPEC.tiltSensitivity.min && want <= SETTINGS_SPEC.tiltSensitivity.max, `lean ${right}/${left}: saved ${saved.neutralTilt.toFixed(2)} ${saved.tiltSensitivity}, want ${n.toFixed(2)} ${want}`);
+        sens.push(saved.tiltSensitivity);
+      }
+      expect(sens.every((v, i) => i === 0 || v <= sens[i - 1]) && sens[0] > sens[sens.length - 1], `wider lean gives lower sensitivity: ${sens}`);
+      await c.evaluate('clearInterval(window.__tilt); true');
+
+      await fresh(c, base, '?seed=13', { ...seen, holeCount: 0, tiltSteer: true, tiltChosen: true, neutralTilt: 0, tiltSensitivity: 1 });
+      await startMode(c, 'ai');
+      await c.click('#shuffle-btn');
+      await touchCentre('#ready-btn');
+      await waitState('select', 15000);
+      expect(await c.evaluate('window.__perm') >= 2, `iOS-style permission requested: ${await c.evaluate('window.__perm')}`);
+      await pickLauncher(c);
+      await waitState('aim');
+      const gammas = [-30, -15, -6, -2, 0, 2, 6, 15, 30];
+      const steer = await c.evaluate(`${JSON.stringify(gammas)}.map((g) => { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: g })); return window.wiggleBonk.snapshot().steer; })`);
+      const want = gammas.map((g) => steerFromLean(leanOf(g), 0, 1));
+      expect(steer.every((v, i) => Math.abs(v - want[i]) < 1e-6) && steer.every((v, i) => i === 0 || v >= steer[i - 1]) && steer[4] === 0 && steer[0] === -steer[8] && Math.abs(steer[6] / steer[7] - leanOf(6) / leanOf(15)) < 0.01, `steer ${steer.map((v) => v.toFixed(2))}`);
+      await hold(15);
+      const h0 = (await snap(c)).turn.heading;
+      await sleep(250);
+      const h1 = (await snap(c)).turn.heading;
+      await hold(-15);
+      await sleep(250);
+      const h2 = (await snap(c)).turn.heading;
+      expect(h1 > h0 + 0.1 && h2 < h1 - 0.1, `heading follows lean: ${h0.toFixed(2)} ${h1.toFixed(2)} ${h2.toFixed(2)}`);
+      await hold(0);
+      await waitArmed(c);
+      expect(await text('bonk-btn') === 'Tap anywhere!', await text('bonk-btn'));
+      const field = await c.evaluate("(() => { const r = document.getElementById('app').getBoundingClientRect(); return { x: r.left + r.width * 0.2, y: r.top + r.height * 0.5 }; })()");
+      await c.tapAt(field.x, field.y);
+      await c.waitFor('document.body.dataset.state !== "aim"', 1500);
+
+      await readyFor('?seed=13', { ...seen, holeCount: 0, tiltSteer: true, tiltChosen: true, neutralTilt: 0 });
+      await hold(0);
+      await pickLauncher(c);
+      await waitState('aim');
+      await touchCentre('#pause-btn');
+      await waitState('paused');
+      expect((await snap(c)).turn?.phase !== undefined, 'Pause keeps the turn alive');
+      return `sensitivity=${sens.join('/')} steer=${steer.map((v) => v.toFixed(2)).join('/')} permissions=${await c.evaluate('window.__perm')}`;
+    } finally {
+      await c.evaluate('clearInterval(window.__tilt); true').catch(() => {});
+      c.input.touch = false;
+      await c.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await c.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: ios.identifier });
+    }
   });
 
   await check('settings persist, tilt is on by default and its sensitivity and calibration depend on it', async () => {

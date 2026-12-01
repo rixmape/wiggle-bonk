@@ -206,6 +206,7 @@ function refreshScores() {
 
 const hasTilt = () => tilt.motionUp !== null || tilt.angleUp !== null;
 const tiltSteering = () => settings.tiltSteer && hasTilt();
+const playMode = () => (tiltSteering() ? 'tilt' : 'touch');
 const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
 
 function currentLean() {
@@ -254,7 +255,7 @@ function refreshGoal() {
   if (!show) return;
   const level = C.GUIDED[app.level];
   $('goal-step').textContent = `Step ${app.level + 1} of ${C.GUIDED.length}`;
-  $('goal-text').textContent = level.goal[app.state === 'select' ? 0 : 1];
+  $('goal-text').textContent = C.guidedCopy(level, playMode()).goal[app.state === 'select' ? 0 : 1];
 }
 
 function refreshPrompt() {
@@ -737,7 +738,7 @@ function finishGuided(cleared) {
   $('level-stars').hidden = true;
   $('level-kicker').textContent = `Warm-up ${app.level + 1} of ${C.GUIDED.length}`;
   $('level-title').textContent = !cleared ? 'Out of shots!' : last ? 'You are ready!' : 'Nice one!';
-  $('level-text').textContent = !cleared ? `${C.GUIDED[app.level].hint} Have another go!` : last ? 'Time for a real game!' : 'On to the next step.';
+  $('level-text').textContent = !cleared ? `${C.guidedCopy(C.GUIDED[app.level], playMode()).hint} Have another go!` : last ? 'Time for a real game!' : 'On to the next step.';
   $('level-next').hidden = !cleared;
   $('level-next').textContent = last ? "Let's play!" : 'Next step';
   $('level-list').hidden = true;
@@ -970,19 +971,29 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key));
 window.addEventListener('blur', () => keys.clear());
+/** Repaints control-mode copy and art the moment the first tilt reading arrives. */
+function onFirstTilt() {
+  if (app.state === 'tutorial') paintTut();
+  if (GAME_STATES.has(app.state)) refreshPrompt();
+  wake();
+}
 window.addEventListener('deviceorientation', (e) => {
   if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+  const first = !hasTilt();
   tilt.angleUp = T.upFromAngles(e.beta, e.gamma);
   if (tilt.motionUp && Math.abs(tilt.angleUp.x) > 0.2 && Math.abs(tilt.motionUp.x) > 0.2) {
     tilt.agreement = clamp(tilt.agreement + Math.sign(tilt.angleUp.x * tilt.motionUp.x), -20, 20);
     tilt.gravitySign = tilt.agreement >= 0 ? 1 : -1;
   }
+  if (first) onFirstTilt();
 });
 window.addEventListener('devicemotion', (e) => {
   const acc = e.accelerationIncludingGravity;
   if (!acc || typeof acc.x !== 'number' || typeof acc.y !== 'number') return;
+  const first = !hasTilt();
   tilt.motionUp = T.upFromGravity(acc);
   tilt.motionAt = performance.now();
+  if (first) onFirstTilt();
 });
 
 async function requestMotion() {
@@ -1452,6 +1463,12 @@ function paintTut() {
   $('tut-prev').disabled = tutIndex === 0;
   $('tut-next').textContent = tutIndex === cards.length - 1 ? "Let's play!" : 'Next';
   body.dataset.tutorialStep = String(tutIndex);
+  const mode = R.copyMode(settings.tiltSteer, hasTilt());
+  const copy = R.TUTORIAL_COPY[mode];
+  body.dataset.steerCopy = mode;
+  $('tut-steer-title').textContent = copy.steerTitle;
+  $('tut-steer-text').textContent = copy.steerText;
+  $('tut-bonk-text').textContent = copy.bonkText;
 }
 
 let tutSteered = 0;

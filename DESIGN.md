@@ -87,7 +87,7 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Screen | Layout |
 |---|---|
 | Frame | Phones fill the viewport. At aspect 3:4 or wider the app sits in a centred frame whose inside is exactly 360:760, with a 4px ink border, 34px radius and hard shadow. |
-| Icon buttons | Lucide icons (ISC), inlined as SVG symbols in `index.html` with one stroke style: 2.5px, round caps and joins, no fill. Back (`chevron-left`), Pause (`pause`), Menu (`house`), Puzzles (`puzzle`), Wardrobe (`shirt`), How to play (`circle-help`), Settings (`settings`) and the steering arrows (`arrow-left`, `arrow-right`) are icon-only, with an `aria-label` and a matching `title`. Full screens put a 48px round Back top left in a three-column header (Back, title, spacer). Play uses the round 50px Pause in the HUD, placement a 48px Back beside the hint. |
+| Icon buttons | Lucide icons (ISC), inlined as SVG symbols in `index.html` with one stroke style: 2.5px, round caps and joins, no fill. Lucide's default 2px was rejected after side-by-side renders on the menu: at 24 to 30px it draws 2.0 to 2.5px lines that look thin beside the 3px button outlines and heavy display type, while 2.5px draws 2.5 to 3.1px and matches them. Back (`chevron-left`), Pause (`pause`), Menu (`house`), Puzzles (`puzzle`), Wardrobe (`shirt`), How to play (`circle-help`), Settings (`settings`) and the steering arrows (`arrow-left`, `arrow-right`) are icon-only, with an `aria-label` and a matching `title`. Full screens put a 48px round Back top left in a three-column header (Back, title, spacer). Play uses the round 50px Pause in the HUD, placement a 48px Back beside the hint. |
 | Menu | Logo, tagline, three big mode buttons, then one centred row of 60px round icon buttons: lilac Puzzles and Wardrobe, paper How to play and Settings. Mascots hide below 700px height. |
 | Setup | One row of four segments (Easy, Medium, Hard, Custom) with a one-line note, then the board theme. A closed "Custom" section below holds four bordered groups (Match, Blips, Gobblers, Power-ups) of segmented controls, sliders, a Power-ups toggle and three power-up chips. A pill on the Custom header reads "In use" or "Tweak". A disabled option dims to 50% with a lilac reason note below. "Surprise me" and "Let's go!" share the sticky bottom bar. |
 | Daily setup | The sky lock note and a read-only summary card (label left, value right). No form and no Surprise me. |
@@ -102,7 +102,7 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Puzzles | 3-column grid of 88px tiles with number and stars, or "Locked" on lilac |
 | Wardrobe | One-line subtitle ("9 stars, 1 win") and a 2-column grid of 186px cards with a 96px preview, name, status and, when locked, an ink progress pill such as "1 / 3 wins" |
 | Daily tag | Sky pill with the date at the start of the hint and prompt pills, short enough to stay on one line at 360px |
-| Tutorial | Header with the Back icon and step count. Previous is hidden on the first card. Six cards (plant, pick a launcher, hold a side to steer, BONK when it glows, power-ups, dodge gobblers and edges). The last card's art shows soft edge rails and its text states the edge rule. Art draws the comet, and the power-up badges come from the in-game renderer (`drawPowerPreview`). Art keeps a 3:2 shape at up to 48% of the card. |
+| Tutorial | Header with the Back icon and step count. Previous is hidden on the first card. Six cards (plant, pick a launcher, tilt to steer, BONK when it glows, power-ups, dodge gobblers and edges). The steer and BONK cards follow the control mode (`TUTORIAL_COPY` in `src/rules.js`): tilt wording by default, a one-line touch fallback while no tilt reading has arrived, and touch wording when tilt is off. Their art follows the same mode: a tilting phone and tap ripples for tilt, a held half with a finger and the BONK! pill for touch. Text and art repaint the moment the first tilt reading arrives. The last card's art shows soft edge rails and its text states the edge rule. Art draws the comet, and the power-up badges come from the in-game renderer (`drawPowerPreview`). Art keeps a 3:2 shape at up to 48% of the card. |
 
 ## Voice and tone
 
@@ -113,7 +113,8 @@ The device pixel ratio is capped at 2 (`MAX_DPR`). On a DPR 3 phone that means 4
 | Celebrate with sound words | "BONK!", "Whiff!", "Gobbled!", "OUCH!" |
 | Name the missed chance | "Too slow! Bonk while the blip glows" |
 | Explain unavailable options kindly, saying what unlocks them | "Freeze needs moving gobblers." |
-| On touch devices never mention keys | "Hold a side to steer" |
+| On touch devices never mention keys | "Tilt to steer" |
+| Name touch steering only when it is active | "No tilt sensor? Hold a side of the screen instead." |
 | Name teams by shape as well as colour | "an enemy blip (the square ones)" |
 | Never blame, never use jargon or small print | "Only 10 of 14 gobblers fit. We adjusted it for you." |
 | No em dashes, no semicolons, no colons inside sentences | "Heads up! Only 10 of 14 gobblers fit." (enforced by `tests/features.test.js`) |

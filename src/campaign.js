@@ -9,7 +9,7 @@ export const LEVELS = Object.freeze([
     player: [P(180, 600)], enemy: [P(180, 170)], holes: [], powers: [], par: 1 },
   { name: 'Double Trouble', hint: 'Two blips, two launchers. Take your time.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(100, 600), P(260, 600)], enemy: [P(100, 170), P(260, 170)], holes: [], powers: [], par: 2 },
-  { name: 'Wiggle Round', hint: 'A gobbler blocks the lane. Hold a side to curve past it.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
+  { name: 'Wiggle Round', hint: 'A gobbler blocks the lane. Steer around it.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 170)], holes: [{ x: 180, y: 380, r: 22 }], powers: [], par: 1 },
   { name: 'Gobbler Gate', hint: 'Pick the launcher with the clearest path.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
     player: [P(90, 600), P(270, 600)], enemy: [P(180, 150), P(60, 200)], holes: [{ x: 90, y: 360, r: 20 }, { x: 270, y: 360, r: 20 }, { x: 180, y: 430, r: 18 }], powers: [], par: 2 },
@@ -53,13 +53,18 @@ export const MAX_STARS = LEVELS.length * 3;
 
 /** The short guided warm-up every new player clears before a first real game. Only these boards show the steering hint. */
 export const GUIDED = Object.freeze([
-  { name: 'Bonk!', goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Bonk!', goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, tap anywhere to BONK!'], hint: 'Tap your round blip to launch. Tap anywhere when the square blip glows.',
+    touch: { goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [], powers: [], par: 1 },
-  { name: 'Steer', goal: ['Launch, then curve past the gobbler.', 'Hold the left or right half of the screen to steer. BONK when the blip glows.'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Steer', goal: ['Launch, then curve past the gobbler.', 'Tilt your phone to steer. Tap anywhere when the blip glows.'], hint: 'A gobbler blocks the way. Tilt your phone to curve past it.',
+    touch: { goal: ['Launch, then curve past the gobbler.', 'Hold the left or right half of the screen to steer. BONK when the blip glows.'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [{ x: 180, y: 390, r: 20 }], powers: [], par: 1 },
   { name: 'Mind the edge', goal: ['Launch and steer over to the far blip.', 'Keep the comet inside the field. BONK when the blip glows.'], hint: 'Steer over to the far blip. If your comet leaves the field, the shot is lost.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(150, 600)], enemy: [P(290, 215)], holes: [], powers: [], par: 1 },
 ].map((l, i) => Object.freeze({ ...l, id: i, shots: l.par + 4 })));
+
+/** Warm-up goal and hint for the active control mode. Tilt wording is the default. */
+export const guidedCopy = (level, mode) => (mode === 'touch' && level.touch ? level.touch : { goal: level.goal, hint: level.hint });
 
 /** The fixed setup a puzzle plays with, for the setup rules and the HUD. */
 export const levelSetup = (level) => ({ theme: level.theme, gobblerMove: level.gobblerMove, tracerSpeed: level.tracerSpeed, baseCount: level.enemy.length, baseSize: R, holeCount: level.holes.length, powerUps: level.powers.length > 0 });

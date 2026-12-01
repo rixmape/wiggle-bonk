@@ -7,19 +7,21 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v15'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
-| Screenshots | `docs/screenshots/<W>x<H>/`, 34 screens per viewport, from `tests/screenshots.mjs` |
+| Service worker | `CACHE = 'wiggle-bonk-v17'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Screenshots | `docs/screenshots/<W>x<H>/`, 36 screens per viewport, from `tests/screenshots.mjs` |
 | Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
-| Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, tilt as default steering, tap-anywhere bonk, the four-step calibration and its sensitivity formula, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
+| Tilt on a phone | Emulated in headless Chrome with mobile metrics, touch input and synthetic `deviceorientation` events, including a stubbed iOS `requestPermission` (`mobile tilt` check in `tests/browser.mjs`). It covers tilt as default, tap-anywhere bonk with Pause still working, calibrated sensitivity at four lean ranges and steering proportional to lean. Hands-on feel on a physical phone remains a manual check for the user. |
+| Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
+| Control-mode copy | Tutorial steer and BONK cards (`TUTORIAL_COPY`, `copyMode` in `src/rules.js`) and warm-up goals and hints (`guidedCopy` in `src/campaign.js`) use tilt wording by default, a touch fallback line while no tilt reading has arrived, and touch wording when tilt is off or absent in play. The art on those two cards follows the same mode, and text and art repaint the moment the first tilt reading arrives. |
 | Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
 
 ## Verification
 
 | Figure | Value | Source |
 |---|---|---|
-| Unit tests | 99 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
-| Browser checks | 68 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
-| Layout | Zero layout issues on 34 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
+| Unit tests | 101 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
+| Browser checks | 70 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
+| Layout | Zero layout issues on 36 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
 | Frame rate | See `docs/perf/RESULTS.md` | `tests/perf.mjs`, 2026-11-29, demiurge |
 | Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |
 | AI hit and gobble rates per turn | Easy 0.29 and 0.32, Medium 0.47 and 0.18, Hard 0.73 and 0.07 (400 seeded turns each, default board) | `tests/logic.test.js`, `tests/mechanics.test.js` |

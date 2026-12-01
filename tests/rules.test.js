@@ -206,3 +206,16 @@ test('stored setups migrate safely from the v1 per-mode drafts and from junk', (
   }
   assert.equal(migrateSetups(null, null, { difficulty: 'hard', holeCount: 3 }).ai.custom.holeCount, 3, 'legacy settings still seed the bot setup');
 });
+
+test('tutorial copy follows the control mode', async () => {
+  const { copyMode, TUTORIAL_COPY } = await import('../src/rules.js');
+  assert.equal(copyMode(false, true), 'touch');
+  assert.equal(copyMode(true, true), 'tilt');
+  assert.equal(copyMode(true, false), 'auto');
+  const touchWords = /hold (a|the left)|half|button/i;
+  assert.ok(!touchWords.test(Object.values(TUTORIAL_COPY.tilt).join(' ')), 'tilt mode shows no touch-steering copy');
+  assert.match(TUTORIAL_COPY.auto.steerTitle, /Tilt/);
+  assert.match(TUTORIAL_COPY.auto.steerText, /No tilt sensor\? Hold a side/);
+  assert.match(TUTORIAL_COPY.touch.steerTitle, /Hold a side/);
+  for (const t of Object.values(TUTORIAL_COPY).flatMap(Object.values)) assert.ok(!/[—;]/.test(t), t);
+});

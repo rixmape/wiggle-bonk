@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVELS, GUIDED, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
+import { LEVELS, GUIDED, guidedCopy, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
 import { OUTFITS, outfitById, clampStats, recordWin } from '../src/wardrobe.js';
 import { ZONES, W, POWER, wouldReach, validatePlacement, POWER_KINDS, THEMES, startTurn, stepTrace, perfectSteer, tapTargets, searchReach } from '../src/logic.js';
 import { effectiveSetup, setupOption, outfitOption } from '../src/rules.js';
@@ -117,8 +117,17 @@ test('the guided warm-up is three short reachable boards that teach launch, stee
     assert.ok(w.bases.player.some((_, b) => wouldReach(w, 'player', b, 0) || searchReach(w, 'player', b, 0, { step: 0.25, grid: 8 })), `${l.name} is reachable`);
   }
   assert.equal(wouldReach(levelWorld(GUIDED[0]), 'player', 0, 0), true, 'step 1 needs no steering');
-  assert.ok(GUIDED[1].holes.length > 0 && /Hold the left or right half/.test(GUIDED[1].hint), 'step 2 teaches steering round a gobbler');
+  assert.ok(GUIDED[1].holes.length > 0 && /Tilt your phone/.test(GUIDED[1].hint), 'step 2 teaches steering round a gobbler');
+  assert.match(guidedCopy(GUIDED[1], 'touch').hint, /Hold the left or right half/, 'touch fallback teaches half-screen steering');
   assert.match(GUIDED[2].hint, /comet leaves the field, the shot is lost/);
   for (const l of GUIDED) assert.ok(l.goal.length === 2 && l.goal.every((g) => g.length > 10), `${l.name} has a goal for launching and for the shot`);
   assert.match(GUIDED[0].goal[1], /BONK/, 'step 1 teaches the BONK button by name');
+});
+
+test('warm-up and puzzle copy names touch steering only in touch mode', () => {
+  const touchWords = /hold (a|the left)|half|button/i;
+  for (const l of GUIDED) for (const t of [...guidedCopy(l, 'tilt').goal, guidedCopy(l, 'tilt').hint]) assert.ok(!touchWords.test(t), `tilt copy "${t}"`);
+  for (const l of LEVELS) assert.ok(!touchWords.test(l.hint), `puzzle hint "${l.hint}" fits both modes`);
+  assert.match(guidedCopy(GUIDED[0], 'touch').goal[1], /BONK! button/);
+  for (const l of GUIDED) for (const t of [...l.touch?.goal ?? [], l.touch?.hint ?? '']) assert.ok(!/[—;]/.test(t));
 });

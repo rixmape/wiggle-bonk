@@ -333,6 +333,11 @@ body[data-motion="reduce"] .rain i { animation: none !important; top: var(--y); 
 .stars i.on::after { background: var(--sun); }
 .hold-finger { animation: hold 1.6s ease-in-out infinite; transform-box: fill-box; }
 @keyframes hold { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px) scale(.95); } }
+body:not([data-steer-copy="touch"]) .art-touch, body[data-steer-copy="touch"] .art-tilt { display: none; }
+.ripple { transform-box: fill-box; transform-origin: center; animation: ripple 1.2s ease-out infinite; }
+.ripple.r2 { animation-delay: .6s; }
+@keyframes ripple { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.8); opacity: 0; } }
+body[data-motion="reduce"] .ripple { animation: none !important; }
 .held-half { animation: heldhalf 1.6s ease-in-out infinite; }
 @keyframes heldhalf { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
 .pop { transform-box: fill-box; transform-origin: center; animation: badge 1.4s var(--bounce) infinite; }

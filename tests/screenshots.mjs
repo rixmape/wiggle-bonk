@@ -55,6 +55,11 @@ async function capture(vp) {
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
     for (let i = 0; i < 1; i++) await c.click('#tut-next');
     await shot('02-calibrate', 800);
+    await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: false, tiltChosen: true });
+    for (let i = 1; i < 4; i++) {
+      await c.click('#tut-next');
+      if (i >= 2) await shot(`01-tutorial-${i + 1}-touch`, 1100);
+    }
 
     await fresh(c, base, '?seed=18', seen);
     await shot('03-menu', 1200);

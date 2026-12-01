@@ -137,16 +137,28 @@
     </article>
     <article class="card tut-card">
       <svg class="art art-steer" viewBox="0 0 300 200" aria-hidden="true">
-        <defs><clipPath id="steer-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath></defs>
-        <g clip-path="url(#steer-clip)"><rect x="10" y="10" width="140" height="180" fill="#dcd0ff"/><rect class="held-half" x="150" y="10" width="140" height="180" fill="#ffd23f"/></g>
-        <path d="M150 18 V182" stroke="#22114d" stroke-width="3" stroke-dasharray="8 7"/>
-        <use href="#i-left" x="62" y="22" width="36" height="36" color="#22114d"/>
-        <use href="#i-right" x="202" y="22" width="36" height="36" color="#22114d"/>
-        <g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M120 200 C120 150 130 120 170 90 S220 60 230 40"/></g>
-        <use class="hold-finger" href="#finger" x="214" y="120" width="44" height="55"/>
+        <defs><clipPath id="steer-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath><clipPath id="phone-clip"><rect x="113" y="40" width="74" height="124" rx="8"/></clipPath></defs>
+        <g class="art-touch">
+          <g clip-path="url(#steer-clip)"><rect x="10" y="10" width="140" height="180" fill="#dcd0ff"/><rect class="held-half" x="150" y="10" width="140" height="180" fill="#ffd23f"/></g>
+          <path d="M150 18 V182" stroke="#22114d" stroke-width="3" stroke-dasharray="8 7"/>
+          <use href="#i-left" x="62" y="22" width="36" height="36" color="#22114d"/>
+          <use href="#i-right" x="202" y="22" width="36" height="36" color="#22114d"/>
+          <g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M120 200 C120 150 130 120 170 90 S220 60 230 40"/></g>
+          <use class="hold-finger" href="#finger" x="214" y="120" width="44" height="55"/>
+        </g>
+        <g class="art-tilt">
+          <rect x="10" y="10" width="280" height="180" rx="24" fill="#dcd0ff"/>
+          <use href="#i-left" x="34" y="82" width="36" height="36" color="#22114d"/>
+          <use href="#i-right" x="230" y="82" width="36" height="36" color="#22114d"/>
+          <g class="phone">
+            <rect x="104" y="24" width="92" height="156" rx="16" fill="#fff6e3" stroke="#22114d" stroke-width="3"/>
+            <rect x="113" y="40" width="74" height="124" rx="8" fill="#cdf6e8"/>
+            <g clip-path="url(#phone-clip)"><g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M150 200 C126 150 174 100 150 50"/></g></g>
+          </g>
+        </g>
       </svg>
-      <h2>Hold a side to steer</h2>
-      <p>Hold the left or right half of the screen to curve that way. Let go to fly straight. Prefer tilting? Turn on <b>Tilt to steer</b> in Settings.</p>
+      <h2 id="tut-steer-title">Tilt to steer</h2>
+      <p id="tut-steer-text">Tilt your phone left or right to curve that way. Hold it level to fly straight. No tilt sensor? Hold a side of the screen instead.</p>
     </article>
     <article class="card tut-card">
       <svg class="art art-tap" viewBox="0 0 300 200" aria-hidden="true">
@@ -154,10 +166,15 @@
         <circle class="halo" cx="150" cy="62" r="50" fill="#ffd23f"/>
         <use href="#blip-melon" x="118" y="22" width="64" height="80"/>
         <use href="#comet-art" transform="translate(150 104) rotate(-90)"/>
-        <g class="tapbadge"><rect x="172" y="128" width="118" height="58" rx="29" fill="#ffd23f" stroke="#22114d" stroke-width="4"/><text x="231" y="167" text-anchor="middle" class="art-label">BONK!</text></g>
+        <g class="art-touch tapbadge"><rect x="172" y="128" width="118" height="58" rx="29" fill="#ffd23f" stroke="#22114d" stroke-width="4"/><text x="231" y="167" text-anchor="middle" class="art-label">BONK!</text></g>
+        <g class="art-tilt">
+          <circle class="ripple" cx="70" cy="158" r="18" fill="none" stroke="#22114d" stroke-width="3"/>
+          <circle class="ripple r2" cx="226" cy="142" r="18" fill="none" stroke="#22114d" stroke-width="3"/>
+          <use class="tap-finger" href="#finger" x="208" y="138" width="40" height="50"/>
+        </g>
       </svg>
       <h2>BONK when it glows</h2>
-      <p>When your comet touches a square blip, the blip glows. Hit <b>BONK!</b> right then. A bonk at any other moment ends your turn.</p>
+      <p id="tut-bonk-text">When your comet touches a square blip, the blip glows. Tap anywhere right then to BONK! Steering by touch? Hit the BONK! button. A bonk at any other moment ends your turn.</p>
     </article>
     <article class="card tut-card">
       <div class="art art-powers" aria-hidden="true">
@@ -200,7 +217,7 @@
     </div>
     <label class="field" data-setting="tiltSensitivity"><span>Tilt sensitivity <output id="out-tiltSensitivity"></output></span><input type="range" name="tiltSensitivity"></label>
     <p class="why" data-why-setting="tiltSensitivity" hidden></p>
-    <p class="field-note">Touch steering always works. Hold the left or right half of the field.</p>
+    <p class="field-note">Tilt off or no sensor? Hold the left or right half of the field to steer.</p>
   </form>
   <div class="settings-actions">
     <button class="btn btn-ghost" id="open-calibrate">Calibrate</button>
