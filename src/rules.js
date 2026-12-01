@@ -53,16 +53,6 @@ export const SETTING_RULES = Object.freeze({
   calibrate: { offered: (s) => s.tiltSteer, needs: (s) => (s.tiltSteer ? null : 'Calibration is only for Tilt to steer.') },
 });
 
-/** Steering mode for copy: touch when tilt is off, tilt with a fallback note while no reading has arrived. */
-export const copyMode = (tiltOn, hasReading) => (!tiltOn ? 'touch' : hasReading ? 'tilt' : 'auto');
-
-/** Tutorial steering and bonk cards per copy mode. */
-export const TUTORIAL_COPY = Object.freeze({
-  tilt: { steerTitle: 'Tilt to steer', steerText: 'Tilt your phone left or right to curve that way. Hold it level to fly straight.', bonkText: 'When your comet touches a square blip, the blip glows. Tap anywhere right then to BONK! A bonk at any other moment ends your turn.' },
-  auto: { steerTitle: 'Tilt to steer', steerText: 'Tilt your phone left or right to curve that way. Hold it level to fly straight. No tilt sensor? Hold a side of the screen instead.', bonkText: 'When your comet touches a square blip, the blip glows. Tap anywhere right then to BONK! Steering by touch? Hit the BONK! button. A bonk at any other moment ends your turn.' },
-  touch: { steerTitle: 'Hold a side to steer', steerText: 'Hold the left or right half of the screen to curve that way. Let go to fly straight. Prefer tilting? Turn on Tilt to steer in Settings.', bonkText: 'When your comet touches a square blip, the blip glows. Hit BONK! right then. A bonk at any other moment ends your turn.' },
-});
-
 /** Actions on the setup screen and what they need. */
 export const ACTION_RULES = Object.freeze({
   surprise: { needs: (c) => LOCKS[c.mode] ?? null },
@@ -223,8 +213,7 @@ export function backTarget(state, ctx = {}) {
   if (NO_BACK.has(state)) return null;
   if (IN_MATCH.has(state)) return 'paused';
   switch (state) {
-    case 'tutorial': return ctx.tutReturn === 'settings' ? 'settings' : 'menu';
-    case 'calibrate': return ctx.calibReturn === 'settings' ? 'settings' : 'menu';
+    case 'calibrate': return ctx.calibReturn === 'settings' || ctx.calibReturn === 'guided' ? ctx.calibReturn : 'menu';
     case 'settings': case 'setup': case 'campaign': case 'wardrobe': return 'menu';
     case 'place': return ctx.freshMatch ? (ctx.mode === 'campaign' ? 'campaign' : ctx.mode === 'guided' ? 'menu' : 'setup') : 'paused';
     case 'paused': return 'resume';

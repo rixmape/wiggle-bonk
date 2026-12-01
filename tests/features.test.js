@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   W, H, DEFAULT_SETTINGS, newMatch, recordRound, roundNumber, openerFor, roundSeed, dateKey, dailySeed, THEMES,
-  clampSettings, createWorld, startTurn, stepTrace, tapArmed, placeGobblers, dailyRunAction, settleDailyExcept, DAILY_RUN, recordDaily, dailyShare, beginDaily, updateDaily, closeDaily, settleDaily, randomBases, rng, withBases,
+  clampSettings, migrateSettings, createWorld, startTurn, stepTrace, tapArmed, placeGobblers, dailyRunAction, settleDailyExcept, DAILY_RUN, recordDaily, dailyShare, beginDaily, updateDaily, closeDaily, settleDaily, randomBases, rng, withBases,
 } from '../src/logic.js';
 import { dailySetup, effectiveSetup, boardFor, clampSetup } from '../src/rules.js';
 import { existsSync } from 'node:fs';
 import { terrainProps, rippleAt, cloudX, streakX, BANDS, TERRAIN, THEME_TERRAIN } from '../src/terrain.js';
 import { TEAM_SHAPE, shakeOffset, tapLabelSpot, LOOKAHEAD, FORK, MAX_DPR } from '../src/render.js';
 import { runAction, nearGobblers, shareGrid, SHARE_TILES, RUN_MODES, POWER, HOLE_REACH } from '../src/logic.js';
-import { SETUP_RULES, PRESET_NOTES, TUTORIAL_COPY, outfitOption } from '../src/rules.js';
+import { SETUP_RULES, PRESET_NOTES, outfitOption } from '../src/rules.js';
 import { LEVELS, GUIDED } from '../src/campaign.js';
 import { OUTFITS } from '../src/wardrobe.js';
 
@@ -275,11 +275,9 @@ test('a daily run is scored from the first moment and abandoning it counts as a 
   assert.deepEqual(settleDaily('junk'), {});
 });
 
-test('tutorial art stays inside its rounded card and the desktop frame matches the field aspect', () => {
+test('the desktop frame matches the field aspect and the card tutorial is gone', () => {
   const html = read('index.html');
-  const avoid = html.slice(html.indexOf('art-avoid'), html.indexOf('</svg>', html.indexOf('art-avoid')));
-  assert.match(avoid, /<clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"\/>/);
-  assert.match(avoid, /<g clip-path="url\(#avoid-clip\)" opacity="\.4"><rect x="10"[^>]*\/><rect x="284"[^>]*\/><\/g>/, 'soft edge lines stay inside the rounded card');
+  assert.doesNotMatch(html, /tut-card|id="tutorial"|comet-art|id="finger"/);
   assert.match(read('src/styles.css'), /width: calc\(\(100dvh - 56px\) \* 360 \/ 760 \+ 8px\)/);
 });
 
@@ -349,6 +347,14 @@ test('new settings: reduce motion follows the system until chosen, colour look a
   assert.equal(clampSettings({ guided: true }).guided, true);
 });
 
+test('save migration: an old tutorial flag skips the warm-up, an explicit warm-up flag wins, and the flag is dropped', () => {
+  assert.equal(clampSettings(migrateSettings({ tutorialSeen: true })).guided, true);
+  assert.equal(clampSettings(migrateSettings({ tutorialSeen: true, guided: false })).guided, false);
+  assert.equal(clampSettings(migrateSettings({ tutorialSeen: false })).guided, false);
+  assert.equal('tutorialSeen' in clampSettings(migrateSettings({ tutorialSeen: true })), false);
+  assert.deepEqual(migrateSettings('junk'), {});
+});
+
 test('the split badge fork stays clear of its hexagon edge at the largest sway', () => {
   const r = POWER.r;
   const inradius = r * Math.cos(Math.PI / 6);
@@ -370,7 +376,7 @@ test('player-facing text has no em dashes, semicolons or colons inside sentences
   const visible = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<svg[\s\S]*?<\/svg>/g, (m) => m.replace(/<[^>]+>/g, ' '))
     .replace(/<span class="tally-colon"[^>]*>:<\/span>/g, '').replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
   const labels = [...html.matchAll(/(?:aria-label|title|content)="([^"]*)"/g)].map((m) => m[1]).filter((v) => !/^(width|#)/.test(v));
-  const sources = [visible, ...labels, ...LEVELS.flatMap((l) => [l.name, l.hint]), ...GUIDED.flatMap((l) => [l.name, l.hint, ...l.goal, ...(l.touch ? [l.touch.hint, ...l.touch.goal] : [])]), ...Object.values(TUTORIAL_COPY).flatMap(Object.values), ...Object.values(PRESET_NOTES),
+  const sources = [visible, ...labels, ...LEVELS.flatMap((l) => [l.name, l.hint]), ...GUIDED.flatMap((l) => [l.name, l.hint, ...l.goal, ...(l.touch ? [l.touch.hint, ...l.touch.goal] : [])]), ...Object.values(PRESET_NOTES),
     ...OUTFITS.flatMap((o) => Object.values(outfitOption(o, { stars: 0, wins: 0 })).filter((v) => typeof v === 'string'))];
   for (const [key, rule] of Object.entries(SETUP_RULES)) for (const draft of [{ holeCount: 0, powerUps: false }, { holeCount: 0, powerUps: true }, { holeCount: 3, powerUps: true, gobblerMove: 'off' }]) { const why = rule.needs(clampSetup(draft)); if (why) sources.push(why); }
   const main = read('src/main.js');

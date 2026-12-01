@@ -131,16 +131,11 @@ const AUDIT = `(() => {
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && !el.closest('[hidden]') && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
   };
-  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .dots, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], .mascot, .over-blip, .handoff-blip, .calib-phone, .tut-count, .art),'
+  const sel = '.screen:not([hidden]) :is(button, h1, h2, p, output, .tally, .level, .toggle, .field > span, legend, .seg, .chip, .stars, input[type=range], .mascot, .over-blip, .handoff-blip, .calib-phone, .step-count),'
     + ' .hud:not([hidden]) :is(.score, .icon-btn), .prompt:not([hidden]) :is(p, .pad, .bonk-btn, .tiltmeter, .btn), .placehint:not([hidden]) :is(p, .back-mini), #goal:not([hidden]), .steer-hint:not([hidden]) .hint-label'
     + (document.querySelector('.screen:not([hidden])') ? '' : ', #toast.show');
   const scrollBox = (el) => { for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') return p; } return null; };
-  const els = [...document.querySelectorAll(sel)].filter(shown).filter((el) => {
-    const card = el.closest('.tut-card');
-    if (!card) return true;
-    const r = card.getBoundingClientRect();
-    return r.left >= app.left - 2 && r.right <= app.right + 2;
-  }).filter((el) => !el.closest('.dots') || el.classList.contains('dots'));
+  const els = [...document.querySelectorAll(sel)].filter(shown);
   const visibleRect = (el) => {
     const r = el.getBoundingClientRect();
     const box = scrollBox(el);
@@ -154,7 +149,7 @@ const AUDIT = `(() => {
   const rects = els.map((el) => ({ el, r: visibleRect(el) })).filter((x) => x.r);
   for (const { el, r } of rects) {
     if (r.left < app.left - 1 || r.right > app.right + 1 || r.top < app.top - 1 || r.bottom > app.bottom + 1) issues.push('outside app: ' + name(el));
-    if (el.matches('button, .toggle, .field > span, legend, .tut-count, .seg') && el.scrollWidth > el.clientWidth + 1) issues.push('clipped text: ' + name(el));
+    if (el.matches('button, .toggle, .field > span, legend, .step-count, .seg') && el.scrollWidth > el.clientWidth + 1) issues.push('clipped text: ' + name(el));
     if (el.matches('button') && getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollHeight > el.clientHeight + 2) issues.push('clipped text: ' + name(el));
   }
   const hit = (a, b, pad = 1) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > pad && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > pad;

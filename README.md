@@ -15,7 +15,7 @@ Steer a tiny comet past toothy gobblers and BONK the googly blips on the other s
 
 Watch out! Gobblers in the middle bog eat comets, and a comet that leaves the field is lost. Bonk every enemy blip to win the round, and win most rounds to take the match.
 
-New here? The game starts you on a three-shot warm-up that teaches launching, steering and the edge rule before your first real match.
+New here? The game opens on a three-shot warm-up that teaches launching, steering and the edge rule, one prompt at a time. The help button on the menu replays it.
 
 ## Modes
 

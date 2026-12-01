@@ -51,20 +51,28 @@ export const LEVELS = Object.freeze([
 
 export const MAX_STARS = LEVELS.length * 3;
 
-/** The short guided warm-up every new player clears before a first real game. Only these boards show the steering hint. */
+/** The guided warm-up that onboards every new player. Each goal is a verb prompt: launch, then steer when the board needs it, then bonk. */
 export const GUIDED = Object.freeze([
-  { name: 'Bonk!', goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, tap anywhere to BONK!'], hint: 'Tap your round blip to launch. Tap anywhere when the square blip glows.',
-    touch: { goal: ['Tap your round blip to launch a comet.', 'When the square blip glows, hit the big BONK! button.'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Bonk!', goal: ['Tap your blip to launch', 'Tap anywhere to BONK!'], hint: 'Tap your round blip to launch. Tap anywhere when the square blip glows.',
+    touch: { goal: ['Tap your blip to launch', 'Hit the BONK! button'], hint: 'Tap your round blip to launch. Hit BONK when the square blip glows.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [], powers: [], par: 1 },
-  { name: 'Steer', goal: ['Launch, then curve past the gobbler.', 'Tilt your phone to steer. Tap anywhere when the blip glows.'], hint: 'A gobbler blocks the way. Tilt your phone to curve past it.',
-    touch: { goal: ['Launch, then curve past the gobbler.', 'Hold the left or right half of the screen to steer. BONK when the blip glows.'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Steer', goal: ['Tap your blip to launch', 'Tilt to steer', 'Tap anywhere to BONK!'], hint: 'A gobbler blocks the way. Tilt your phone to curve past it.',
+    touch: { goal: ['Tap your blip to launch', 'Hold a side to steer', 'Hit the BONK! button'], hint: 'A gobbler blocks the way. Hold the left or right half of the screen to curve past it.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(180, 600)], enemy: [P(180, 215)], holes: [{ x: 180, y: 390, r: 20 }], powers: [], par: 1 },
-  { name: 'Mind the edge', goal: ['Launch and steer over to the far blip.', 'Keep the comet inside the field. BONK when the blip glows.'], hint: 'Steer over to the far blip. If your comet leaves the field, the shot is lost.', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
+  { name: 'Mind the edge', goal: ['Tap your blip to launch', 'Tilt over to the far blip', 'Tap anywhere to BONK!'], hint: 'Steer over to the far blip. If your comet leaves the field, the shot is lost.',
+    touch: { goal: ['Tap your blip to launch', 'Hold a side to reach the far blip', 'Hit the BONK! button'], hint: 'Steer over to the far blip. If your comet leaves the field, the shot is lost.' }, theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'slow', wind: 0,
     player: [P(150, 600)], enemy: [P(290, 215)], holes: [], powers: [], par: 1 },
 ].map((l, i) => Object.freeze({ ...l, id: i, shots: l.par + 4 })));
 
 /** Warm-up goal and hint for the active control mode. Tilt wording is the default. */
 export const guidedCopy = (level, mode) => (mode === 'touch' && level.touch ? level.touch : { goal: level.goal, hint: level.hint });
+
+/** The verb prompt for a warm-up moment: launch before the shot, steer until the player steers or reaches the blip, then bonk. */
+export function guidedPrompt(level, mode, { launched, steered, glowing }) {
+  const { goal } = guidedCopy(level, mode);
+  if (!launched) return goal[0];
+  return goal.length > 2 && !steered && !glowing ? goal[1] : goal.at(-1);
+}
 
 /** The fixed setup a puzzle plays with, for the setup rules and the HUD. */
 export const levelSetup = (level) => ({ theme: level.theme, gobblerMove: level.gobblerMove, tracerSpeed: level.tracerSpeed, baseCount: level.enemy.length, baseSize: R, holeCount: level.holes.length, powerUps: level.powers.length > 0 });

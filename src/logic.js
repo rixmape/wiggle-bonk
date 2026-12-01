@@ -48,7 +48,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   vibration: true,
   neutralTilt: 0,
   calibrated: false,
-  tutorialSeen: false,
   tapGuide: true,
   tiltSteer: true,
   tiltChosen: false,
@@ -59,7 +58,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 export const PALETTES = ['standard', 'safe'];
 export const BOARD_KEYS = Object.keys(BOARD_SPEC);
-const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tutorialSeen', 'tapGuide', 'tiltSteer', 'tiltChosen', 'guided'];
+const SETTING_FLAGS = ['sound', 'vibration', 'calibrated', 'tapGuide', 'tiltSteer', 'tiltChosen', 'guided'];
 
 export const AI_LEVELS = {
   easy: { aimSd: 1.5, reaction: 0.8, fumble: 0.25, scout: 1, lookahead: 46, holeScale: 0.8, wobble: 0.55, variants: 1 },
@@ -103,6 +102,13 @@ function clampNumbers(src, spec, out) {
 const objectOr = (raw) => (raw && typeof raw === 'object' ? raw : {});
 
 /** Returns complete, valid device settings from any untrusted input. */
+/** Maps a pre-warm-up save onto current flags: a player who saw the old card tutorial skips the warm-up. */
+export function migrateSettings(raw) {
+  const src = objectOr(raw);
+  const { tutorialSeen, ...rest } = src;
+  return tutorialSeen === true && typeof src.guided !== 'boolean' ? { ...rest, guided: true } : rest;
+}
+
 export function clampSettings(raw) {
   const src = objectOr(raw);
   const out = clampNumbers(src, SETTINGS_SPEC, { ...DEFAULT_SETTINGS });

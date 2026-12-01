@@ -44,7 +44,7 @@ Moving gobblers (off, slow, fast) sway sideways from where they were planted onc
 
 | Mode | How it works |
 |---|---|
-| Guided warm-up | Three tiny boards (`GUIDED` in `src/campaign.js`). Step 1 is a straight bonk, step 2 a gobbler in the lane to steer round, step 3 a far blip with the edge rule. A new player who taps Play the Bots, Play with Friend or Daily Board plays it first, then lands on that mode's setup. Out of shots means another go at the same step. Goals and hints use tilt wording, or touch wording when touch steering is active (`guidedCopy`). Only the warm-up shows the "◀ Hold" and "Hold ▶" steering stickers, with touch steering only, for up to 4 s or until you steer. Clearing step 3 saves `guided: true`. Saved settings with `tutorialSeen: true` and no `guided` value count as done. A goal card under the HUD shows "Step N of 3" and what to do now, one line while choosing and one while the line flies. The HUD counts shots left and blips left. |
+| Guided warm-up | Three tiny boards (`GUIDED` in `src/campaign.js`). Step 1 is a straight bonk, step 2 a gobbler in the lane to steer round, step 3 a far blip with the edge rule. It is the only onboarding. First launch opens it and finishes on the Play the Bots setup. A player who skipped it and taps Play the Bots, Play with Friend or Daily Board plays it first, then lands on that mode's setup. The menu help button replays it and returns to the menu. Out of shots means another go at the same step. Goals and hints use tilt wording, or touch wording when touch steering is active (`guidedCopy`). Only the warm-up shows the "◀ Hold" and "Hold ▶" steering stickers, with touch steering only, for up to 4 s or until you steer. Clearing step 3 saves `guided: true`. Saved settings with the retired `tutorialSeen: true` flag and no `guided` value count as done, and the old flag is dropped (`migrateSettings` in `src/logic.js`). A goal card under the HUD shows "Step N of 3" and one verb prompt (`guidedPrompt`): launch, then steer until you steer or the blip glows on steps 2 and 3, then BONK. Step 1 offers "Calibrate tilt" while choosing a launcher when tilt steering has a reading. Calibration returns to step 1. The HUD counts shots left and blips left. |
 | Play the Bots | Setup, then you against the AI. Bots plan with the same physics (ice momentum, wind, where moving gobblers will be). Hard bots also try several aim lines. |
 | Play with Friend | Setup, then two players on one phone. A handoff scene appears between placements and turns. Player 2's turns render the board rotated 180°. |
 | Daily Board | You against Medium bots on a board seeded from the UTC date (`dailySeed`, FNV-1a of `daily:YYYY-MM-DD`). The setup is fixed per date (`dailySetup`) and shown read-only. Your first run each day is scored from your first Ready. Later runs that day are practice and are not resumed. An explicit quit records a loss, a run from a past date expires as a loss, and backing out of the first placement records nothing. The match card offers "Share my grid" (see Sharing). |
@@ -130,7 +130,7 @@ Stored as described under Storage. Unreadable or out-of-range values fall back t
 
 ## Calibration
 
-Four steps, each with a live level. Opened from Settings, and once after the tutorial on a device with tilt readings.
+Four steps, each with a live level. Opened from Settings or from step 1 of the warm-up.
 
 | Step | Player does | Records |
 |---|---|---|
@@ -153,8 +153,8 @@ Every full screen has an icon-only Back button, top left, labelled for screen re
 
 | From | Back goes to |
 |---|---|
-| Tutorial, Settings, Setup, Puzzles, Wardrobe | Where you came from |
-| Calibrate | Settings or the menu, wherever it was opened from |
+| Settings, Setup, Puzzles, Wardrobe | Where you came from |
+| Calibrate | Settings, the menu or warm-up step 1, wherever it was opened from |
 | First placement of a match | Setup (the warm-up goes to the menu) |
 | Any other placement, play, handoff or round scene | Pause |
 | Pause | Keep playing |

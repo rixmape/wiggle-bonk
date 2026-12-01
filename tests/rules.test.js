@@ -151,10 +151,10 @@ test('outfits unlock from stars and wins with a friendly reason', () => {
 });
 
 test('Back always leads somewhere sensible: screens go where they came from, play pauses, pause resumes', () => {
-  const states = ['tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe', 'place', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round', 'paused', 'over', 'levelover'];
-  const targets = new Set(['menu', 'settings', 'setup', 'campaign', 'paused', 'resume']);
-  for (const state of states) for (const mode of MODES) for (const freshMatch of [true, false]) for (const from of ['menu', 'settings']) {
-    const t = backTarget(state, { mode, freshMatch, tutReturn: from, calibReturn: from });
+  const states = ['settings', 'calibrate', 'setup', 'campaign', 'wardrobe', 'place', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round', 'paused', 'over', 'levelover'];
+  const targets = new Set(['menu', 'settings', 'guided', 'setup', 'campaign', 'paused', 'resume']);
+  for (const state of states) for (const mode of MODES) for (const freshMatch of [true, false]) for (const from of ['menu', 'settings', 'guided']) {
+    const t = backTarget(state, { mode, freshMatch, calibReturn: from });
     assert.ok(targets.has(t), `${state} -> ${t}`);
     assert.notEqual(t, state);
     if (['select', 'aim', 'ai', 'resolve', 'handoff', 'round'].includes(state)) assert.equal(t, 'paused');
@@ -164,7 +164,7 @@ test('Back always leads somewhere sensible: screens go where they came from, pla
   assert.equal(backTarget('paused'), 'resume');
   assert.equal(backTarget('place', { freshMatch: true, mode: 'ai' }), 'setup');
   assert.equal(backTarget('place', { freshMatch: false, mode: 'pvp' }), 'paused', 'player 2 never backs into player 1\'s secret placement');
-  assert.equal(backTarget('tutorial', { tutReturn: 'settings' }), 'settings');
+  assert.equal(backTarget('calibrate', { calibReturn: 'guided' }), 'guided', 'calibration opened from the warm-up returns to it');
   assert.equal(backTarget('calibrate', { calibReturn: 'settings' }), 'settings');
   assert.equal(backTarget('over', { mode: 'ai' }), 'menu', 'the match sheet Back matches its Menu button');
   assert.equal(backTarget('levelover', { mode: 'campaign' }), 'campaign');
@@ -207,15 +207,3 @@ test('stored setups migrate safely from the v1 per-mode drafts and from junk', (
   assert.equal(migrateSetups(null, null, { difficulty: 'hard', holeCount: 3 }).ai.custom.holeCount, 3, 'legacy settings still seed the bot setup');
 });
 
-test('tutorial copy follows the control mode', async () => {
-  const { copyMode, TUTORIAL_COPY } = await import('../src/rules.js');
-  assert.equal(copyMode(false, true), 'touch');
-  assert.equal(copyMode(true, true), 'tilt');
-  assert.equal(copyMode(true, false), 'auto');
-  const touchWords = /hold (a|the left)|half|button/i;
-  assert.ok(!touchWords.test(Object.values(TUTORIAL_COPY.tilt).join(' ')), 'tilt mode shows no touch-steering copy');
-  assert.match(TUTORIAL_COPY.auto.steerTitle, /Tilt/);
-  assert.match(TUTORIAL_COPY.auto.steerText, /No tilt sensor\? Hold a side/);
-  assert.match(TUTORIAL_COPY.touch.steerTitle, /Hold a side/);
-  for (const t of Object.values(TUTORIAL_COPY).flatMap(Object.values)) assert.ok(!/[—;]/.test(t), t);
-});

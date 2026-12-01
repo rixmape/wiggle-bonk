@@ -14,7 +14,7 @@ import { extname, join, normalize } from 'node:path';
 const base = process.argv[2] ?? 'http://localhost:8080/';
 const seeds = (process.argv[3] ?? '1,2,3').split(',').map(Number);
 const c = await launchChrome();
-const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false, powerUps: false };
+const seen = { guided: true, calibrated: true, sound: false, vibration: false, powerUps: false };
 let failed = 0;
 
 const only = process.env.ONLY ? process.env.ONLY.split('|') : null;
@@ -88,53 +88,30 @@ try {
     });
   }
 
-  await check('first launch shows six tutorial steps then goes straight to the menu without a tilt sensor', async () => {
+  await check('first launch opens the warm-up with verb prompts, offers tilt calibration in step 1 and returns to it', async () => {
+    const goal = () => c.evaluate("[document.getElementById('goal-text').textContent, document.getElementById('goal-calib').hidden]");
     await fresh(c, base, '?seed=14');
-    expect(await state(c) === 'tutorial', `first state ${await state(c)}`);
-    for (let i = 1; i < 6; i++) {
-      await c.click('#tut-next');
-      await c.waitFor(`document.body.dataset.tutorialStep === "${i}"`);
-    }
-    await c.waitFor('document.getElementById("tut-next").textContent.includes("play")');
-    await c.click('#tut-prev');
-    await c.waitFor('document.body.dataset.tutorialStep === "4"');
-    await c.click('#tut-next');
-    await c.click('#tut-next');
-    await waitState('menu');
-    await c.click('#open-tutorial');
-    await waitState('tutorial');
-    expect(await c.evaluate('document.body.dataset.tutorialStep') === '0', 'tutorial restarts at step 1');
-    const copy = await c.evaluate("document.getElementById('carousel').textContent");
-    expect(/Tilt to steer/.test(copy) && !/Hold a side to steer/.test(copy) && /No tilt sensor\? Hold a side/.test(copy) && /Tap anywhere/.test(copy) && /Shield/.test(copy), 'before tilt is known the tutorial teaches tilt, tap-anywhere BONK, the touch fallback and power-ups');
-    expect(await c.evaluate("document.getElementById('tut-back').getAttribute('aria-label')") === 'Back to menu' && !(await c.evaluate("document.getElementById('tut-skip')")), 'Back names the menu and there is no duplicate Skip');
-    expect(await c.evaluate("getComputedStyle(document.getElementById('tut-prev')).visibility") === 'hidden', 'Previous hides on the first card');
-    await c.click('#tut-back');
-    await waitState('menu');
-    await fresh(c, base, '?seed=14', { tiltSteer: false, tiltChosen: true });
-    const offCopy = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('carousel').textContent]");
-    expect(offCopy[0] === 'touch' && /Hold a side to steer/.test(offCopy[1]) && /Hit BONK! right then/.test(offCopy[1]) && !/Tap anywhere/.test(offCopy[1]), `tilt off teaches touch steering: ${offCopy[0]}`);
+    await waitState('select', 15000);
+    const first = await snap(c);
+    expect(first.mode === 'guided' && first.level === 0 && first.settings.guided === false && !('tutorialSeen' in first.settings), `first launch: ${first.mode} ${first.level}`);
+    const plain = await goal();
+    expect(plain[0] === 'Tap your blip to launch' && plain[1], `no tilt reading hides calibration: ${plain}`);
     await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
+    await waitState('select', 15000);
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
-    await c.click('#tut-next');
-    await c.waitFor('document.body.dataset.tutorialStep === "1"');
-    const tiltCopy = await c.evaluate("[document.body.dataset.steerCopy, document.getElementById('carousel').textContent]");
-    const touchCopy = tiltCopy[1].match(/[^.]*(Hold a side|half of the screen|BONK! button|Steering by touch)[^.]*/);
-    expect(tiltCopy[0] === 'tilt' && /Tilt to steer/.test(tiltCopy[1]) && /Tap anywhere/.test(tiltCopy[1]) && !touchCopy, `tilt mode tutorial shows no touch-steering copy: ${tiltCopy[0]} ${touchCopy?.[0]}`);
-    for (let i = 1; i < 6; i++) await c.click('#tut-next');
+    await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
+    await c.click('#goal-calib');
     await waitState('calibrate');
-  });
-
-  await check('tutorial pictures follow the control mode and repaint on the first tilt reading', async () => {
-    const shown = "(() => { const vis = (sel) => [...document.querySelectorAll(sel)].map((el) => getComputedStyle(el).display !== 'none'); return { mode: document.body.dataset.steerCopy, tilt: vis('.tut-card .art-tilt'), touch: vis('.tut-card .art-touch'), steer: document.getElementById('tut-steer-text').textContent, bonk: document.getElementById('tut-bonk-text').textContent }; })()";
-    await fresh(c, base, '?seed=14', { tiltSteer: true, tiltChosen: true });
-    const before = await c.evaluate(shown);
-    expect(before.mode === 'auto' && before.tilt.length === 2 && before.tilt.every(Boolean) && before.touch.length === 2 && !before.touch.some(Boolean), `auto shows tilt art: ${JSON.stringify(before)}`);
-    await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
-    const after = await c.evaluate(shown);
-    expect(after.mode === 'tilt' && after.tilt.every(Boolean) && !/No tilt sensor/.test(after.steer) && !/BONK! button/.test(after.bonk) && await c.evaluate('document.body.dataset.tutorialStep') === '0', `first reading repaints at once: ${JSON.stringify(after)}`);
-    await fresh(c, base, '?seed=14', { tiltSteer: false, tiltChosen: true });
-    const off = await c.evaluate(shown);
-    expect(off.mode === 'touch' && off.touch.every(Boolean) && !off.tilt.some(Boolean), `touch shows held half and BONK art: ${JSON.stringify(off)}`);
+    await c.press('Escape');
+    await waitState('select', 15000);
+    const back = await snap(c);
+    expect(back.mode === 'guided' && back.level === 0 && back.settings.calibrated === true, `Back from calibration resumes step 1: ${back.state} ${back.mode} ${back.level}`);
+    await fresh(c, base, '?seed=14', { tutorialSeen: true });
+    await waitState('menu');
+    expect((await snap(c)).settings.guided === true, 'an old tutorial flag skips the warm-up');
+    await c.click('#open-warmup');
+    await waitState('select', 15000);
+    expect((await snap(c)).mode === 'guided' && (await snap(c)).level === 0, 'the home help button replays the warm-up');
   });
 
   await check('mobile tilt: default on, iOS permission asked, tap anywhere bonks, Pause pauses, calibration and steering scale with lean', async () => {
@@ -145,13 +122,13 @@ try {
     const hold = (gamma) => c.evaluate(`(() => { clearInterval(window.__tilt); window.__tilt = setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: ${gamma} })), 30); return true; })()`);
     const touchCentre = async (sel) => { const p = await centre(c, sel); await c.tapAt(p.x, p.y); };
     try {
-      await fresh(c, base, '?seed=13', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+      await fresh(c, base, '?seed=13', { calibrated: true, sound: false, vibration: false, guided: true });
       const s0 = await snap(c);
       expect(await c.evaluate("document.body.classList.contains('touch')") && s0.settings.tiltSteer === true, `touch phone defaults to tilt: ${s0.settings.tiltSteer}`);
 
       const sens = [];
       for (const [neutral, right, left] of [[0, 8, 8], [4, 18, 14], [-3, 32, 28], [2, 60, 50]]) {
-        await fresh(c, base, '?seed=17', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false, tiltSteer: true, tiltChosen: true });
+        await fresh(c, base, '?seed=17', { calibrated: true, sound: false, vibration: false, guided: true, tiltSteer: true, tiltChosen: true });
         await c.click('#open-settings');
         await c.click('#open-calibrate');
         await waitState('calibrate');
@@ -236,7 +213,8 @@ try {
     expect(stored.tiltSteer === true && stored.tiltSensitivity === 1.7 && stored.tapGuide === false && stored.vibration === false, JSON.stringify(stored));
     await c.evaluate('localStorage.setItem("wiggle-bonk.settings.v1", "{not json"); true');
     await c.navigate(`${base}?seed=14`);
-    expect(await state(c) === 'tutorial', 'garbage storage resets to first-run defaults');
+    await waitState('select', 15000);
+    expect((await snap(c)).mode === 'guided', 'garbage storage resets to first-run defaults');
   });
 
   await check('setup screen: per-mode options, remembered choices, read-only daily, surprise me', async () => {
@@ -325,7 +303,7 @@ try {
     const trail = [];
     const backTo = async (want, how = clickBack) => { await how(); await waitState(want, 4000); trail.push(want); };
     await fresh(c, base, '?seed=17', seen);
-    for (const [open, screen] of [['#open-tutorial', 'tutorial'], ['#open-settings', 'settings'], ['#open-campaign', 'campaign'], ['#open-wardrobe', 'wardrobe']]) {
+    for (const [open, screen] of [['#open-settings', 'settings'], ['#open-campaign', 'campaign'], ['#open-wardrobe', 'wardrobe']]) {
       await c.click(open);
       await waitState(screen);
       await backTo('menu');
@@ -403,10 +381,10 @@ try {
     await waitState('levelover', 6000);
     await backTo('campaign', () => c.press('Escape'));
     await backTo('menu');
-    const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
+    const exits = await c.evaluate(`Object.fromEntries(['pause', 'round', 'over', 'levelover', 'handoff', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe'].map((id) => [id, { back: document.querySelectorAll('#' + id + ' [data-back]').length, buttons: document.querySelectorAll('#' + id + ' button').length }]))`);
     for (const id of ['pause', 'over', 'levelover']) expect(exits[id].back === 0 && exits[id].buttons >= 2, `${id} uses its own exits, no corner Back: ${JSON.stringify(exits[id])}`);
     expect(exits.round.back === 1 && exits.round.buttons === 1, `the round scene continues on any tap and keeps one corner Pause: ${JSON.stringify(exits.round)}`);
-    for (const id of ['handoff', 'tutorial', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
+    for (const id of ['handoff', 'settings', 'calibrate', 'setup', 'campaign', 'wardrobe']) expect(exits[id].back === 1, `${id} has one Back`);
     return trail.join(' > ');
   });
 
@@ -1034,12 +1012,11 @@ try {
     };
     try {
       await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
-      for (let i = 0; i < 6; i++) {
-        if (i) { await c.click('#tut-next'); await sleep(600); }
-        await audit(`tutorial ${i + 1}`);
-      }
+      await waitState('select', 15000);
       await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
-      await c.click('#tut-next');
+      await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
+      await audit('warm-up step 1');
+      await c.click('#goal-calib');
       await waitState('calibrate');
       await audit('calibrate');
       await fresh(c, base, '?seed=18', { ...seen, powerUps: true, gobblerMove: 'off', holeCount: 0 });
@@ -1116,12 +1093,9 @@ try {
     try {
       for (const vp of VIEWPORTS) {
         await setViewport(c, vp);
-        await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
-        await c.click('#play-ai');
+        await fresh(c, base, '?seed=1', { calibrated: true, sound: false, vibration: false, guided: true });
+        await c.click('#open-warmup');
         await waitState('select', 15000);
-        await c.waitFor("document.querySelector('#toast.show.note') !== null", 3000);
-        await sleep(300);
-        await audit('warm-up note over step 1', vp);
         for (let step = 0; step < 3; step++) {
           let bonked = false;
           for (let attempt = 0; attempt < 3 && !bonked; attempt++) {
@@ -1290,13 +1264,10 @@ try {
     }
   });
 
-  await check('tutorial art keeps its shape and the setup and settings bars stay compact at 360x640', async () => {
+  await check('the setup and settings bars stay compact at 360x640', async () => {
     try {
       await setViewport(c, { width: 360, height: 640 });
       await fresh(c, base, '?seed=18', { sound: false, vibration: false, guided: true });
-      const art = await c.evaluate("(() => { const a = document.querySelector('.tut-card .art').getBoundingClientRect(); const card = document.querySelector('.tut-card').getBoundingClientRect(); return { ratio: a.width / a.height, share: a.height / card.height }; })()");
-      expect(Math.abs(art.ratio - 1.5) < 0.05 && art.share <= 0.5, JSON.stringify(art));
-      await c.click('#tut-back');
       await waitState('menu');
       for (const [open, id] of [['#open-settings', 'settings'], ['#play-ai', 'setup']]) {
         await c.click(open);
@@ -1629,7 +1600,7 @@ try {
   });
 
   await check('setup: Easy, Medium and Hard up front, grouped Custom tucked away, choices remembered and v1 setups migrated', async () => {
-    await fresh(c, base, '?seed=4', { tutorialSeen: true, calibrated: true, sound: false, vibration: false });
+    await fresh(c, base, '?seed=4', { guided: true, calibrated: true, sound: false, vibration: false });
     await c.click('#play-ai');
     await waitState('setup');
     const first = await c.evaluate("({ preset: document.querySelector('input[name=preset]:checked')?.value, open: document.getElementById('custom').open, groups: document.querySelectorAll('#custom .group').length, theme: !!document.querySelector('#setup-form > [data-opt=theme]') })");
@@ -1697,17 +1668,18 @@ try {
   });
 
   await check('guided warm-up: a new player clears three steps before the first real game, and only it shows the steering hint', async () => {
-    await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
-    await waitState('menu');
-    await c.click('#play-ai');
+    await fresh(c, base, '?seed=1', { calibrated: true, sound: false, vibration: false, guided: false });
     const at = async (want, timeout) => { try { await waitState(want, timeout); } catch { const q = await snap(c); throw new Error(`wanted ${want}: ${JSON.stringify({ state: q.state, mode: q.mode, level: q.level, shots: q.shots, guided: q.settings.guided })}`); } };
     await at('select', 15000);
-    expect((await snap(c)).mode === 'guided', 'Play the Bots opens the warm-up first');
+    expect((await snap(c)).mode === 'guided', 'first launch opens the warm-up');
     for (let step = 0; step < 3; step++) {
       await at('select', 15000);
       await pickLauncher(c);
       await waitState('aim');
+      const prompt = () => text('goal-text');
+      if (step === 0) expect(await prompt() === 'Hit the BONK! button', `step 1 goes from launch to bonk: ${await prompt()}`);
       if (step === 1) {
+        expect(await prompt() === 'Hold a side to steer', `step 2 waits for steering: ${await prompt()}`);
         await c.waitFor("!document.getElementById('steer-hint').hidden", 1500);
         expect((await snap(c)).steerHint, 'the steering hint shows in the warm-up');
         const before = (await snap(c)).nearCues;
@@ -1718,7 +1690,10 @@ try {
         await pickLauncher(c);
         await waitState('aim');
       }
-      if (await steerUntilTouching(c)) await bonk(c);
+      if (await steerUntilTouching(c)) {
+        if (step === 1) expect(await prompt() === 'Hit the BONK! button', `steering advances step 2 to bonk: ${await prompt()}`);
+        await bonk(c);
+      }
       await waitState('levelover', 8000);
       expect(!(await hidden('level-next')), `step ${step + 1} cleared`);
       await c.click('#level-next');
@@ -1784,13 +1759,13 @@ try {
   });
 
 
-  await check('only an on-screen match can be taken over: a first-run tab in the tutorial ignores another tab saving a match', async () => {
+  await check('only an on-screen match can be taken over: a first-run tab in the warm-up ignores another tab saving a match', async () => {
     await fresh(c, base, '?seed=2', { sound: false, vibration: false });
-    await waitState('tutorial');
+    await waitState('select', 15000);
     const other = JSON.stringify({ mode: 'ai', owner: 'tab-b', beat: Date.now(), match: { wins: { player: 0, enemy: 0 }, history: [], rounds: 5, toWin: 3, winner: null }, setup: {}, matchSeed: 1, round: { seed: 1, turnCount: 1, turnSide: 'player', world: null } });
     await c.evaluate(`localStorage.setItem('wiggle-bonk.run.v1', ${JSON.stringify(other)}); window.dispatchEvent(new StorageEvent('storage', { key: 'wiggle-bonk.run.v1', newValue: ${JSON.stringify(other)} })); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); true`);
     await sleep(1800);
-    expect(await state(c) === 'tutorial' && !/another tab/.test(await text('toast')), `${await state(c)} ${await text('toast')}`);
+    expect((await snap(c)).mode === 'guided' && !/another tab/.test(await text('toast')), `${await state(c)} ${await text('toast')}`);
   });
 
   await check('a malformed saved match is dropped and the game boots to the menu', async () => {

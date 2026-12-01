@@ -33,7 +33,7 @@ const pairs = [
   ['paper', 'ink', BODY, 'prompt bar'],
   ['sun', 'ink', BODY, 'value chips'],
   ['paper', 'grape', BODY, 'menu tagline and keyboard hint'],
-  ['sun', 'grape', LARGE, 'screen titles and tutorial counter, bold 20px and up'],
+  ['sun', 'grape', LARGE, 'screen titles and calibration step counter, bold 20px and up'],
   ['ink', 'sky', BODY, 'Daily Board button'],
   ['grape-deep', 'paper', BODY, 'round and match kicker'],
   ['ink', 'lilac', BODY, 'Puzzles and Wardrobe buttons, locked tiles, reasons'],

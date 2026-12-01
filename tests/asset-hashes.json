@@ -1,17 +1,17 @@
 {
-  "cache": "wiggle-bonk-v17",
+  "cache": "wiggle-bonk-v18",
   "files": {
-    "index.html": "229046ca9cae5226103d3b52a6a016c1c9c797f8153d04c785984fb4c4d2bb69",
-    "src/main.js": "9c8ce01601b67c8be485e14a6e99e429567366ce84b2d5b5296db82a1bf96fbd",
-    "src/logic.js": "bfe382fa57d8c9cce4d8899e0dea76618380c6ff22c56a8d872f7be0428e36a8",
+    "index.html": "844a3609a61c24def011c1dfe3425fe36531e3768cb3c4adcbbf23d31c916398",
+    "src/main.js": "6fa455c2d1d7963a858da86e18861921bebfa24f265f597d2cb4943f5bc8b12d",
+    "src/logic.js": "bb9064d4ce9a5d76e8318424af7cd7e4eef6f8ed7a83e047eac7118f61cf4eb6",
     "src/render.js": "4dd31f2038b2fbf7a8a0a73023e42f30e14f3de4544849e37ba4feff23ec15e3",
     "src/audio.js": "a8bc52cf764340a62e0ce082b9f369a8f41660173b8ea41dc58a56d7214ee8b2",
     "src/tilt.js": "9453224b85d8a6a60c1fcb19d92a02ba44f29615505675629fe5626dfd73af11",
     "src/terrain.js": "f15314b5c86ff16d26b4a9ddedc6da10b564dc62e790876eb93c69a2e419dc0f",
-    "src/rules.js": "e44e2e25b4f570137c2734e85dd766c7aab46d40754e85f0f61ac9bbf0481ad2",
-    "src/campaign.js": "81c8e909d0be043c508e35266b0d5d75921f909b6c10b2fcee616f02cf3b1f7d",
+    "src/rules.js": "4dc999c45336e6e92a112d9c3b1be6c2778cc85045872d67cb6ff9c27b402036",
+    "src/campaign.js": "b38d8b3653204a465b780631b62bd3ac4222d278bcefaece261769933df1aed2",
     "src/wardrobe.js": "21c3b32c43785e185f4ffb3f2a6d8f6c76c90924673c29a3d2d487735c8826bd",
-    "src/styles.css": "18c66f8fdc783f7e2b3fd0848b39a6614de31f3691f258737f90479bd19e57f5",
+    "src/styles.css": "45195ff64c64543d33edd7bc61f1379b14219080e37ef7e032c7aff40646a3df",
     "manifest.webmanifest": "c64ad9de2cdc47c0a1cc6e30b16ccbd922d96209544c55dc7b86e19f8a0d9bf3",
     "icon.svg": "83c05bd71cc94963d38eb5d6af50ba55b1bf7efb466ae60e530119b93a0d95ac"
   }

@@ -48,14 +48,6 @@
     <symbol id="i-shirt" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></g></symbol>
     <symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></g></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></g></symbol>
-    <g id="comet-art">
-      <circle cx="-44" cy="0" r="2" style="fill: var(--team-you)" opacity=".35"/><circle cx="-36" cy="0" r="2.6" fill="#ffd23f" opacity=".5"/><circle cx="-28" cy="0" r="3.2" style="fill: var(--team-you)" opacity=".6"/><circle cx="-20" cy="0" r="3.8" style="fill: var(--team-you)" opacity=".75"/><circle cx="-12" cy="0" r="4.6" fill="#ffd23f" opacity=".85"/>
-      <path d="M-24-7 l1.2 2.8 2.8 1.2 -2.8 1.2 -1.2 2.8 -1.2-2.8 -2.8-1.2 2.8-1.2Z M-34 6 l1 2 2 1 -2 1 -1 2 -1-2 -2-1 2-1Z" fill="#ffd23f"/>
-      <circle r="7.5" fill="#ffd23f" stroke="#22114d" stroke-width="2.5"/><circle cx="-2.2" cy="-2.2" r="2.2" fill="#fff"/>
-    </g>
-    <symbol id="finger" viewBox="0 0 40 50">
-      <path d="M14 6 a5 5 0 0 1 10 0 v16 l8 2 a6 6 0 0 1 4 7 l-3 13 a8 8 0 0 1-8 6 h-9 a8 8 0 0 1-7-4 l-7-12 a4 4 0 0 1 6-5 l6 6Z" fill="#fff6e3" stroke="#22114d" stroke-width="3" stroke-linejoin="round"/>
-    </symbol>
   </defs>
 </svg>
 
@@ -69,7 +61,7 @@
   <div class="score score-you"><b id="score-you">4</b><span class="score-name"><span id="score-you-name">You</span><span class="pips" id="pips-you"></span></span><span class="dot dot-mint"></span></div>
 </header>
 
-<div class="goal" id="goal" aria-live="polite" hidden><b id="goal-step">Step 1 of 3</b><span id="goal-text"></span></div>
+<div class="goal" id="goal" aria-live="polite" hidden><b id="goal-step">Step 1 of 3</b><span id="goal-text"></span><button class="btn btn-ghost goal-calib" id="goal-calib" hidden>Calibrate tilt</button></div>
 <div class="placehint" id="placehint" hidden><button class="icon-btn back-mini" id="place-back" aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><p id="place-text">Tap your meadow to plant blips</p></div>
 
 <footer class="prompt" id="prompt" hidden>
@@ -103,106 +95,12 @@
     <div class="row menu-icons">
       <button class="btn btn-lilac btn-icon menu-icon" id="open-campaign" aria-label="Puzzles" title="Puzzles"><svg aria-hidden="true"><use href="#i-puzzle"/></svg></button>
       <button class="btn btn-lilac btn-icon menu-icon" id="open-wardrobe" aria-label="Wardrobe" title="Wardrobe"><svg aria-hidden="true"><use href="#i-shirt"/></svg></button>
-      <button class="btn btn-ghost btn-icon menu-icon" id="open-tutorial" aria-label="How to play" title="How to play"><svg aria-hidden="true"><use href="#i-help"/></svg></button>
+      <button class="btn btn-ghost btn-icon menu-icon" id="open-warmup" aria-label="Replay the warm-up" title="Replay the warm-up"><svg aria-hidden="true"><use href="#i-help"/></svg></button>
       <button class="btn btn-ghost btn-icon menu-icon" id="open-settings" aria-label="Settings" title="Settings"><svg aria-hidden="true"><use href="#i-settings"/></svg></button>
     </div>
   </div>
 </section>
 
-<section class="screen screen-tutorial" id="tutorial" hidden>
-  <div class="tut-top"><button class="btn btn-ghost btn-icon back-btn" id="tut-back" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><span class="tut-count" id="tut-count">1 / 6</span><span class="tut-spacer"></span></div>
-  <div class="carousel" id="carousel">
-    <article class="card tut-card">
-      <svg class="art art-place" viewBox="0 0 300 200" aria-hidden="true">
-        <rect x="10" y="60" width="280" height="130" rx="24" fill="#cdf6e8" stroke="#22114d" stroke-width="3" stroke-dasharray="10 8"/>
-        <use class="drop d1" href="#blip-mint" x="35" y="85" width="56" height="70"/>
-        <use class="drop d2" href="#blip-mint" x="122" y="105" width="56" height="70"/>
-        <use class="drop d3" href="#blip-mint" x="209" y="85" width="56" height="70"/>
-        <use class="tap-finger" href="#finger" x="225" y="120" width="40" height="50"/>
-      </svg>
-      <h2>Plant your blips</h2>
-      <p>Tap inside your dashed home patch to drop a blip. Drag to move one, tap it to pick it up. In a hurry? Hit <b>Shuffle</b>.</p>
-    </article>
-    <article class="card tut-card">
-      <svg class="art art-pick" viewBox="0 0 300 200" aria-hidden="true">
-        <rect x="10" y="80" width="280" height="110" rx="24" fill="#cdf6e8"/>
-        <use href="#blip-mint" x="30" y="105" width="56" height="70"/>
-        <g class="bouncer"><circle cx="150" cy="140" r="34" fill="none" stroke="#6c3cf0" stroke-width="4" stroke-dasharray="8 7"/><use href="#blip-mint" x="122" y="105" width="56" height="70"/></g>
-        <use href="#blip-mint" x="214" y="105" width="56" height="70"/>
-        <g><use href="#comet-art"/><animateMotion dur="2s" repeatCount="indefinite" rotate="auto" path="M150 112 L150 18"/></g>
-        <use class="tap-finger" href="#finger" x="148" y="140" width="40" height="50"/>
-      </svg>
-      <h2>Pick a launcher</h2>
-      <p>On your turn, tap one of your round blips. A tiny comet shoots out of it.</p>
-    </article>
-    <article class="card tut-card">
-      <svg class="art art-steer" viewBox="0 0 300 200" aria-hidden="true">
-        <defs><clipPath id="steer-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath><clipPath id="phone-clip"><rect x="113" y="40" width="74" height="124" rx="8"/></clipPath></defs>
-        <g class="art-touch">
-          <g clip-path="url(#steer-clip)"><rect x="10" y="10" width="140" height="180" fill="#dcd0ff"/><rect class="held-half" x="150" y="10" width="140" height="180" fill="#ffd23f"/></g>
-          <path d="M150 18 V182" stroke="#22114d" stroke-width="3" stroke-dasharray="8 7"/>
-          <use href="#i-left" x="62" y="22" width="36" height="36" color="#22114d"/>
-          <use href="#i-right" x="202" y="22" width="36" height="36" color="#22114d"/>
-          <g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M120 200 C120 150 130 120 170 90 S220 60 230 40"/></g>
-          <use class="hold-finger" href="#finger" x="214" y="120" width="44" height="55"/>
-        </g>
-        <g class="art-tilt">
-          <rect x="10" y="10" width="280" height="180" rx="24" fill="#dcd0ff"/>
-          <use href="#i-left" x="34" y="82" width="36" height="36" color="#22114d"/>
-          <use href="#i-right" x="230" y="82" width="36" height="36" color="#22114d"/>
-          <g class="phone">
-            <rect x="104" y="24" width="92" height="156" rx="16" fill="#fff6e3" stroke="#22114d" stroke-width="3"/>
-            <rect x="113" y="40" width="74" height="124" rx="8" fill="#cdf6e8"/>
-            <g clip-path="url(#phone-clip)"><g><use href="#comet-art"/><animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto" path="M150 200 C126 150 174 100 150 50"/></g></g>
-          </g>
-        </g>
-      </svg>
-      <h2 id="tut-steer-title">Tilt to steer</h2>
-      <p id="tut-steer-text">Tilt your phone left or right to curve that way. Hold it level to fly straight. No tilt sensor? Hold a side of the screen instead.</p>
-    </article>
-    <article class="card tut-card">
-      <svg class="art art-tap" viewBox="0 0 300 200" aria-hidden="true">
-        <rect x="10" y="10" width="280" height="110" rx="24" fill="#ffdde4"/>
-        <circle class="halo" cx="150" cy="62" r="50" fill="#ffd23f"/>
-        <use href="#blip-melon" x="118" y="22" width="64" height="80"/>
-        <use href="#comet-art" transform="translate(150 104) rotate(-90)"/>
-        <g class="art-touch tapbadge"><rect x="172" y="128" width="118" height="58" rx="29" fill="#ffd23f" stroke="#22114d" stroke-width="4"/><text x="231" y="167" text-anchor="middle" class="art-label">BONK!</text></g>
-        <g class="art-tilt">
-          <circle class="ripple" cx="70" cy="158" r="18" fill="none" stroke="#22114d" stroke-width="3"/>
-          <circle class="ripple r2" cx="226" cy="142" r="18" fill="none" stroke="#22114d" stroke-width="3"/>
-          <use class="tap-finger" href="#finger" x="208" y="138" width="40" height="50"/>
-        </g>
-      </svg>
-      <h2>BONK when it glows</h2>
-      <p id="tut-bonk-text">When your comet touches a square blip, the blip glows. Tap anywhere right then to BONK! Steering by touch? Hit the BONK! button. A bonk at any other moment ends your turn.</p>
-    </article>
-    <article class="card tut-card">
-      <div class="art art-powers" aria-hidden="true">
-        <span class="power-demo pop p1"><canvas data-power="shield" width="72" height="72"></canvas><b>Shield</b></span>
-        <span class="power-demo pop p2"><canvas data-power="split" width="72" height="72"></canvas><b>Split</b></span>
-        <span class="power-demo pop p3"><canvas data-power="freeze" width="72" height="72"></canvas><b>Freeze</b></span>
-      </div>
-      <h2>Grab power-ups</h2>
-      <p>Fly through a bubble to grab it. <b>Shield</b> beats one gobbler. <b>Split</b> forks your comet. <b>Freeze</b> stops wandering gobblers. Each lasts one shot.</p>
-    </article>
-    <article class="card tut-card">
-      <svg class="art art-avoid" viewBox="0 0 300 200" aria-hidden="true">
-        <defs><clipPath id="avoid-clip"><rect x="10" y="10" width="280" height="180" rx="24"/></clipPath></defs>
-        <rect x="10" y="10" width="280" height="180" rx="24" fill="#dcd0ff"/>
-        <use class="chomp" href="#gobbler" x="110" y="40" width="80" height="80"/>
-        <g><use href="#comet-art"/><animateMotion dur="2s" repeatCount="indefinite" rotate="auto" path="M150 200 L150 100"/></g>
-        <g clip-path="url(#avoid-clip)" opacity=".4"><rect x="10" y="10" width="6" height="180" fill="#22114d"/><rect x="284" y="10" width="6" height="180" fill="#22114d"/></g>
-      </svg>
-      <h2>Dodge gobblers and edges</h2>
-      <p>Gobblers in the bog eat comets. A comet that leaves the field is lost. Bonk every square blip to win the round!</p>
-    </article>
-  </div>
-  <div class="dots" id="dots"></div>
-  <div class="row tut-nav">
-    <button class="btn btn-ghost" id="tut-prev">Previous</button>
-    <button class="btn btn-go" id="tut-next">Next</button>
-  </div>
-</section>
 
 <section class="screen screen-settings screen-scroll" id="settings" hidden>
   <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back to menu" title="Back to menu"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h2 class="screen-title">Settings</h2><span class="head-spacer"></span></div>
@@ -227,7 +125,7 @@
 </section>
 
 <section class="screen screen-calibrate" id="calibrate" hidden>
-  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><span class="tut-count" id="calib-count">1 / 4</span><span class="head-spacer"></span></div>
+  <div class="screen-head"><button class="btn btn-ghost btn-icon back-btn" data-back aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><span class="step-count" id="calib-count">1 / 4</span><span class="head-spacer"></span></div>
   <svg class="calib-phone" viewBox="0 0 120 150" aria-hidden="true">
     <g class="calib-rock"><rect x="25" y="8" width="70" height="134" rx="14" fill="#fff6e3" stroke="#22114d" stroke-width="4"/>
       <use href="#blip-mint" x="40" y="70" width="40" height="50"/><circle cx="60" cy="30" r="8" fill="#ffd23f" stroke="#22114d" stroke-width="3"/></g>

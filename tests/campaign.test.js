@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVELS, GUIDED, guidedCopy, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
+import { LEVELS, GUIDED, guidedCopy, guidedPrompt, MAX_STARS, levelWorld, levelSetup, starsFor, clampProgress, recordLevel, totalStars, restockLevel } from '../src/campaign.js';
 import { OUTFITS, outfitById, clampStats, recordWin } from '../src/wardrobe.js';
 import { ZONES, W, POWER, wouldReach, validatePlacement, POWER_KINDS, THEMES, startTurn, stepTrace, perfectSteer, tapTargets, searchReach } from '../src/logic.js';
 import { effectiveSetup, setupOption, outfitOption } from '../src/rules.js';
@@ -120,8 +120,23 @@ test('the guided warm-up is three short reachable boards that teach launch, stee
   assert.ok(GUIDED[1].holes.length > 0 && /Tilt your phone/.test(GUIDED[1].hint), 'step 2 teaches steering round a gobbler');
   assert.match(guidedCopy(GUIDED[1], 'touch').hint, /Hold the left or right half/, 'touch fallback teaches half-screen steering');
   assert.match(GUIDED[2].hint, /comet leaves the field, the shot is lost/);
-  for (const l of GUIDED) assert.ok(l.goal.length === 2 && l.goal.every((g) => g.length > 10), `${l.name} has a goal for launching and for the shot`);
-  assert.match(GUIDED[0].goal[1], /BONK/, 'step 1 teaches the BONK button by name');
+  for (const l of GUIDED) for (const mode of ['tilt', 'touch']) {
+    const { goal } = guidedCopy(l, mode);
+    assert.ok(goal.length >= 2 && goal.length <= 3 && goal.every((g) => g.length <= 36), `${l.name} ${mode} has one-line verb prompts`);
+  }
+  assert.equal(GUIDED[0].goal.length, 2, 'step 1 needs no steering prompt');
+  assert.match(GUIDED[0].goal[1], /BONK/, 'step 1 teaches BONK by name');
+});
+
+test('warm-up prompts advance only when the player launches, steers, then reaches the blip', () => {
+  const steer = GUIDED[1];
+  const at = (mode, moment) => guidedPrompt(steer, mode, { launched: false, steered: false, glowing: false, ...moment });
+  assert.equal(at('tilt', {}), 'Tap your blip to launch');
+  assert.equal(at('tilt', { launched: true }), 'Tilt to steer');
+  assert.equal(at('touch', { launched: true }), 'Hold a side to steer');
+  assert.equal(at('tilt', { launched: true, steered: true }), 'Tap anywhere to BONK!');
+  assert.equal(at('touch', { launched: true, glowing: true }), 'Hit the BONK! button');
+  assert.equal(guidedPrompt(GUIDED[0], 'tilt', { launched: true, steered: false, glowing: false }), 'Tap anywhere to BONK!', 'a board without steering goes straight to bonk');
 });
 
 test('warm-up and puzzle copy names touch steering only in touch mode', () => {
@@ -129,5 +144,6 @@ test('warm-up and puzzle copy names touch steering only in touch mode', () => {
   for (const l of GUIDED) for (const t of [...guidedCopy(l, 'tilt').goal, guidedCopy(l, 'tilt').hint]) assert.ok(!touchWords.test(t), `tilt copy "${t}"`);
   for (const l of LEVELS) assert.ok(!touchWords.test(l.hint), `puzzle hint "${l.hint}" fits both modes`);
   assert.match(guidedCopy(GUIDED[0], 'touch').goal[1], /BONK! button/);
+  for (const l of GUIDED) assert.match(guidedCopy(l, 'touch').goal.join(' '), /BONK! button/, `${l.name} has touch wording`);
   for (const l of GUIDED) for (const t of [...l.touch?.goal ?? [], l.touch?.hint ?? '']) assert.ok(!/[—;]/.test(t));
 });

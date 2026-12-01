@@ -7,12 +7,12 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v17'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
-| Screenshots | `docs/screenshots/<W>x<H>/`, 36 screens per viewport, from `tests/screenshots.mjs` |
+| Service worker | `CACHE = 'wiggle-bonk-v18'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Screenshots | `docs/screenshots/<W>x<H>/`, 29 screens per viewport, from `tests/screenshots.mjs`. `01-warm-up-calibrate-offer` is not captured yet. |
 | Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
 | Tilt on a phone | Emulated in headless Chrome with mobile metrics, touch input and synthetic `deviceorientation` events, including a stubbed iOS `requestPermission` (`mobile tilt` check in `tests/browser.mjs`). It covers tilt as default, tap-anywhere bonk with Pause still working, calibrated sensitivity at four lean ranges and steering proportional to lean. Hands-on feel on a physical phone remains a manual check for the user. |
 | Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
-| Control-mode copy | Tutorial steer and BONK cards (`TUTORIAL_COPY`, `copyMode` in `src/rules.js`) and warm-up goals and hints (`guidedCopy` in `src/campaign.js`) use tilt wording by default, a touch fallback line while no tilt reading has arrived, and touch wording when tilt is off or absent in play. The art on those two cards follows the same mode, and text and art repaint the moment the first tilt reading arrives. |
+| Control-mode copy | Warm-up prompts and hints (`guidedCopy`, `guidedPrompt` in `src/campaign.js`) use tilt wording while tilt steering has a reading, and touch wording otherwise. They repaint the moment the first tilt reading arrives. |
 | Tuning to playtest | `PRESETS` in `src/rules.js`, `GUIDED` in `src/campaign.js`, `NEAR_GOBBLER` and `IDLE_HINT` in `src/main.js` |
 
 ## Verification
@@ -43,7 +43,7 @@ Every key, what it holds and how it migrates is listed once, in `docs/RULES.md` 
 | `src/wardrobe.js` | Outfits and win stats |
 | `src/terrain.js` | Pure, seeded scenery and terrain colours, including the colour-blind meadow tints |
 | `src/main.js` | Browser shell. Screens, Back and history, input, storage, setup, match, warm-up and puzzle flow, resume, frame loop. `?dpr=N` overrides the pixel-ratio cap for profiling. |
-| `src/render.js` | Single-canvas renderer with an offscreen terrain layer, dirty-box restores and cached sprites. The one drawing of blips, knocked-out blips, power-up badges and the comet. Menus, results and the tutorial paint their blip avatars and power-up badges with `drawBlipPreview` and `drawPowerPreview`. |
+| `src/render.js` | Single-canvas renderer with an offscreen terrain layer, dirty-box restores and cached sprites. The one drawing of blips, knocked-out blips, power-up badges and the comet. Menus, results and the setup chips paint their blip avatars and power-up badges with `drawBlipPreview` and `drawPowerPreview`. |
 | `src/audio.js` | WebAudio effects and vibration |
 | `src/tilt.js` | Pure tilt maths, including calibrated sensitivity from lean range |
 | `src/styles.css` | Tokens and screen styles |

@@ -17,7 +17,7 @@ const PAUSABLE = new Set([...GAME_STATES, 'round', 'handoff']);
 const MATCH_STATES = new Set([...PAUSABLE, 'paused']);
 const BOARD_STATES = new Set([...GAME_STATES, 'paused', 'over', 'round', 'levelover']);
 const SCREENS = {
-  menu: 'menu', tutorial: 'tutorial', settings: 'settings', calibrate: 'calibrate', setup: 'setup', campaign: 'campaign', wardrobe: 'wardrobe',
+  menu: 'menu', settings: 'settings', calibrate: 'calibrate', setup: 'setup', campaign: 'campaign', wardrobe: 'wardrobe',
   handoff: 'handoff', paused: 'pause', round: 'round', over: 'over', levelover: 'levelover',
 };
 const RESOLVE_TIME = 1.35;
@@ -58,8 +58,7 @@ function writeJSON(key, value) {
 }
 
 const storedSettings = readJSON(STORE.settings) ?? readJSON(STORE.legacy) ?? {};
-let settings = L.clampSettings(storedSettings);
-if (storedSettings.tutorialSeen === true && typeof storedSettings.guided !== 'boolean') settings = { ...settings, guided: true };
+let settings = L.clampSettings(L.migrateSettings(storedSettings));
 const motionCalm = () => settings.reduceMotion ?? systemMotion.matches;
 function saveSettings() {
   writeJSON(STORE.settings, settings);
@@ -105,10 +104,10 @@ systemMotion.addEventListener?.('change', applyLook);
 const app = {
   state: 'boot', mode: 'ai', matches: 0, rand: L.rng(1), world: null, turn: null, plan: null, aiDelay: 0, setup: R.DEFAULT_SETUP,
   turnSide: 'player', turnCount: 1, place: null, select: null, timer: 0, flip: false, particles: [], shake: 0, shakePeak: 0, t: 0,
-  resumeState: null, keyboard: false, resolveText: '', handoffThen: null, calibReturn: 'menu', tutReturn: 'menu', freshMatch: false,
+  resumeState: null, keyboard: false, resolveText: '', handoffThen: null, calibReturn: 'menu', freshMatch: false,
   match: L.newMatch(), matchSeed: 0, daily: null, dailyScored: false, dailyBegun: false, bonks: 0, flash: null, starting: false,
   runId: null, runClaimed: false, claimedAt: 0, runDetached: false, turnId: 0, vt: 0, drawn: null, lastInput: 0, warned: new Set(), nearCues: 0, runLost: false, bonkLog: [], roundBonks: 0, guidedThen: null,
-  setupMode: 'ai', setupDraft: R.DEFAULT_SETUP, setupDate: new Date(), level: 0, shots: 0, ramp: { dir: 0, held: 0, steer: 0 }, steerHintUntil: 0, placedRound: false,
+  setupMode: 'ai', setupDraft: R.DEFAULT_SETUP, setupDate: new Date(), level: 0, shots: 0, ramp: { dir: 0, held: 0, steer: 0 }, steerHintUntil: 0, guideSteered: false, placedRound: false,
 };
 const keys = new Set();
 let last = performance.now();
@@ -255,7 +254,9 @@ function refreshGoal() {
   if (!show) return;
   const level = C.GUIDED[app.level];
   $('goal-step').textContent = `Step ${app.level + 1} of ${C.GUIDED.length}`;
-  $('goal-text').textContent = C.guidedCopy(level, playMode()).goal[app.state === 'select' ? 0 : 1];
+  const moment = { launched: app.state !== 'select', steered: app.guideSteered, glowing: app.turn ? L.tapTarget(app.turn) >= 0 : false };
+  $('goal-text').textContent = C.guidedPrompt(level, playMode(), moment);
+  $('goal-calib').hidden = !(app.level === 0 && app.state === 'select' && tiltSteering() && R.settingOption('calibrate', settings).enabled);
 }
 
 function refreshPrompt() {
@@ -429,6 +430,7 @@ function launch(index) {
   juice.humStart();
   setState(isHuman(app.turnSide) ? 'aim' : 'ai');
   app.steerHintUntil = isHuman(app.turnSide) && app.mode === 'guided' ? app.t + STEER_HINT : 0;
+  app.guideSteered = false;
   app.warned = new Set();
   if (isHuman(app.turnSide)) saveRun(true);
 }
@@ -466,7 +468,10 @@ function advanceTrace(dt, steer) {
   if (app.turn.pops > before.pops) { juice.sfx.pop(); flash(human ? 'Shield saved you!' : 'A shield saved them!'); }
   if (app.turn.slipped > before.slipped && app.turn.phase === 'trace' && human) { juice.sfx.miss(); flash('Too slow!'); }
   if (human && app.turn.phase === 'trace') warnNearGobblers();
-  if (human && steer !== 0 && app.mode === 'guided') app.steerHintUntil = Math.min(app.steerHintUntil, app.t + 0.4);
+  if (human && steer !== 0 && app.mode === 'guided') {
+    app.steerHintUntil = Math.min(app.steerHintUntil, app.t + 0.4);
+    if (!app.guideSteered) { app.guideSteered = true; refreshGoal(); }
+  }
   const touching = L.tapTarget(app.turn);
   if (touching >= 0 && touching !== before.touching) { juice.sfx.ping(); refreshPrompt(); }
   else if (touching < 0 && before.touching >= 0) refreshPrompt();
@@ -751,7 +756,7 @@ function nextLevel() {
   if (app.level + 1 < C.GUIDED.length) { startGuided(app.level + 1); return; }
   const then = app.guidedThen ?? 'ai';
   leaveMatch();
-  openSetup(then);
+  if (then === 'menu') toMenu(); else openSetup(then);
 }
 
 function update(dt) {
@@ -973,7 +978,6 @@ window.addEventListener('keyup', (e) => keys.delete(e.key));
 window.addEventListener('blur', () => keys.clear());
 /** Repaints control-mode copy and art the moment the first tilt reading arrives. */
 function onFirstTilt() {
-  if (app.state === 'tutorial') paintTut();
   if (GAME_STATES.has(app.state)) refreshPrompt();
   wake();
 }
@@ -1039,14 +1043,13 @@ function leaveMatch() {
   app.flip = false;
 }
 
-const backContext = () => ({ tutReturn: app.tutReturn, calibReturn: app.calibReturn, freshMatch: app.freshMatch, mode: app.mode });
+const backContext = () => ({ calibReturn: app.calibReturn, freshMatch: app.freshMatch, mode: app.mode });
 
 /** Performs the Back rule for the current state, from a Back button, Escape or the browser back gesture. */
 function goBack() {
   const target = R.backTarget(app.state, backContext());
   if (!target) return;
-  if (app.state === 'tutorial') { settings = { ...settings, tutorialSeen: true }; saveSettings(); }
-  if (app.state === 'calibrate') { calib = null; settings = { ...settings, calibrated: true }; saveSettings(); }
+  if (app.state === 'calibrate') { leaveCalibrate(); return; }
   if (target === 'menu') toMenu();
   else if (target === 'settings') openSettings();
   else if (target === 'setup') { leaveMatch(); openSetup(puzzleMode() || app.mode === 'demo' ? 'ai' : app.mode); }
@@ -1246,7 +1249,7 @@ async function play(mode) {
   }
 }
 for (const [id, mode] of [['play-ai', 'ai'], ['play-pvp', 'pvp'], ['play-daily', 'daily']]) $(id).addEventListener('click', () => openSetup(mode));
-$('open-tutorial').addEventListener('click', () => openTutorial('menu'));
+$('open-warmup').addEventListener('click', () => startGuided(0, 'menu'));
 $('open-settings').addEventListener('click', openSettings);
 $('open-campaign').addEventListener('click', openCampaign);
 $('open-wardrobe').addEventListener('click', openWardrobe);
@@ -1447,66 +1450,6 @@ function openWardrobe() {
 }
 const wornOutfitId = () => { const o = Wd.outfitById(settings.outfit); return R.outfitOption(o, loadStatsCached()).enabled && o.id !== 'none' ? o.id : null; };
 
-const carousel = $('carousel');
-const cards = [...carousel.children];
-let tutIndex = 0;
-cards.forEach((_, i) => {
-  const dot = document.createElement('button');
-  dot.setAttribute('aria-label', `Step ${i + 1}`);
-  dot.addEventListener('click', () => goTut(i));
-  $('dots').append(dot);
-});
-
-function paintTut() {
-  $('tut-count').textContent = `${tutIndex + 1} / ${cards.length}`;
-  [...$('dots').children].forEach((d, i) => d.setAttribute('aria-current', String(i === tutIndex)));
-  $('tut-prev').disabled = tutIndex === 0;
-  $('tut-next').textContent = tutIndex === cards.length - 1 ? "Let's play!" : 'Next';
-  body.dataset.tutorialStep = String(tutIndex);
-  const mode = R.copyMode(settings.tiltSteer, hasTilt());
-  const copy = R.TUTORIAL_COPY[mode];
-  body.dataset.steerCopy = mode;
-  $('tut-steer-title').textContent = copy.steerTitle;
-  $('tut-steer-text').textContent = copy.steerText;
-  $('tut-bonk-text').textContent = copy.bonkText;
-}
-
-let tutSteered = 0;
-function goTut(i) {
-  tutIndex = clamp(i, 0, cards.length - 1);
-  tutSteered = performance.now();
-  carousel.scrollTo({ left: cards[tutIndex].offsetLeft - cards[0].offsetLeft, behavior: 'smooth' });
-  paintTut();
-}
-
-carousel.addEventListener('scroll', () => {
-  if (carousel.clientWidth === 0 || app.state !== 'tutorial' || performance.now() - tutSteered < 700) return;
-  const i = clamp(Math.round(carousel.scrollLeft / carousel.clientWidth), 0, cards.length - 1);
-  if (i !== tutIndex && Math.abs(carousel.scrollLeft - (cards[i].offsetLeft - cards[0].offsetLeft)) < 4) { tutIndex = i; paintTut(); }
-}, { passive: true });
-
-function openTutorial(returnTo) {
-  app.tutReturn = returnTo;
-  const backLabel = returnTo === 'settings' ? 'Back to settings' : 'Back to menu';
-  $('tut-back').setAttribute('aria-label', backLabel);
-  $('tut-back').title = backLabel;
-  setState('tutorial');
-  tutIndex = 0;
-  carousel.scrollLeft = 0;
-  paintTut();
-}
-
-function finishTutorial() {
-  settings = { ...settings, tutorialSeen: true };
-  saveSettings();
-  if (R.settingOption('calibrate', settings).enabled && !settings.calibrated && hasTilt()) openCalibrate(app.tutReturn);
-  else if (app.tutReturn === 'settings') openSettings();
-  else toMenu();
-}
-
-$('tut-next').addEventListener('click', () => (tutIndex === cards.length - 1 ? finishTutorial() : goTut(tutIndex + 1)));
-$('tut-prev').addEventListener('click', () => goTut(tutIndex - 1));
-
 const form = $('settings-form');
 const TOGGLES = ['tiltSteer', 'tapGuide', 'sound', 'vibration'];
 Object.assign(form.elements.tiltSensitivity, { min: L.SETTINGS_SPEC.tiltSensitivity.min, max: L.SETTINGS_SPEC.tiltSensitivity.max, step: L.SETTINGS_SPEC.tiltSensitivity.step });
@@ -1555,9 +1498,15 @@ function openSettings() {
 
 $('close-settings').addEventListener('click', toMenu);
 $('reset-settings').addEventListener('click', () => {
-  settings = L.clampSettings({ tutorialSeen: true, guided: settings.guided, calibrated: settings.calibrated, neutralTilt: settings.neutralTilt, outfit: settings.outfit });
+  settings = L.clampSettings({ guided: settings.guided, calibrated: settings.calibrated, neutralTilt: settings.neutralTilt, outfit: settings.outfit });
   saveSettings();
   paintSettings();
+});
+$('goal-calib').addEventListener('click', async () => {
+  if (!R.settingOption('calibrate', settings).enabled) return;
+  await requestMotion();
+  leaveMatch();
+  openCalibrate('guided');
 });
 $('open-calibrate').addEventListener('click', async () => {
   if (!R.settingOption('calibrate', settings).enabled) return;
@@ -1618,7 +1567,9 @@ function leaveCalibrate() {
   calib = null;
   settings = { ...settings, calibrated: true };
   saveSettings();
-  if (app.calibReturn === 'settings') openSettings(); else toMenu();
+  if (app.calibReturn === 'settings') openSettings();
+  else if (app.calibReturn === 'guided') startGuided(0);
+  else toMenu();
 }
 
 function lockCalibrate(locked) {
@@ -1704,7 +1655,7 @@ window.wiggleBonk = Object.freeze({
 });
 
 const MAX_STEP = 0.1;
-const RESTING = new Set(['menu', 'settings', 'setup', 'campaign', 'wardrobe', 'tutorial', 'paused', 'over', 'levelover', 'handoff']);
+const RESTING = new Set(['menu', 'settings', 'setup', 'campaign', 'wardrobe', 'paused', 'over', 'levelover', 'handoff']);
 /** True when nothing on screen changes until the next input, so the frame loop can stop. */
 const resting = () => app.mode !== 'demo' && (RESTING.has(app.state) || app.state === 'round') && app.drawn !== null && !app.particles.length;
 
@@ -1729,7 +1680,7 @@ function wake() {
 
 if (demo) startMatch('demo');
 else if (bootAction === 'resume') resumeRun(bootRun);
-else if (!settings.tutorialSeen) openTutorial('menu');
+else if (!settings.guided) startGuided(0, 'ai');
 else toMenu();
 wake();
 

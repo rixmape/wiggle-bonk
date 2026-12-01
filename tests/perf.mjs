@@ -13,7 +13,7 @@ const SECONDS = Number(process.env.SECONDS ?? 4);
 const BUDGET = process.env.BUDGET ? JSON.parse(process.env.BUDGET) : null;
 const VIEW = { width: 390, height: 844 };
 const EXTRA = process.env.EXTRA ?? '';
-const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: true };
+const seen = { calibrated: true, sound: false, vibration: false, guided: true };
 
 const c = await launchChrome(VIEW);
 await c.send('Emulation.setDeviceMetricsOverride', { ...VIEW, deviceScaleFactor: DPR, mobile: true });

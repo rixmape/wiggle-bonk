@@ -7,7 +7,7 @@ import { fresh, setSettings, setSetup, startMode, bonk, placeByHand, pickLaunche
 const base = process.argv[2] ?? 'http://localhost:8080/';
 const outRoot = process.argv[3] ?? 'docs/screenshots';
 const only = process.argv[4] ? process.argv[4].split(',') : null;
-const seen = { tutorialSeen: true, calibrated: true, sound: false, vibration: false, powerUps: false };
+const seen = { guided: true, calibrated: true, sound: false, vibration: false, powerUps: false };
 const waitState = (c, s, timeout) => c.waitFor(`document.body.dataset.state === ${JSON.stringify(s)}`, timeout);
 let problems = 0;
 
@@ -48,18 +48,13 @@ async function capture(vp) {
   };
   try {
     await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: true, tiltChosen: true });
-    for (let i = 0; i < 6; i++) {
-      if (i) await c.click('#tut-next');
-      await shot(`01-tutorial-${i + 1}`, 1100);
-    }
+    await waitState(c, 'select', 15000);
     await c.evaluate("window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 40, gamma: 0 })); true");
-    for (let i = 0; i < 1; i++) await c.click('#tut-next');
+    await c.waitFor("!document.getElementById('goal-calib').hidden", 2000);
+    await shot('01-warm-up-calibrate-offer', 800);
+    await c.click('#goal-calib');
+    await waitState(c, 'calibrate');
     await shot('02-calibrate', 800);
-    await fresh(c, base, '?seed=18', { sound: false, vibration: false, tiltSteer: false, tiltChosen: true });
-    for (let i = 1; i < 4; i++) {
-      await c.click('#tut-next');
-      if (i >= 2) await shot(`01-tutorial-${i + 1}-touch`, 1100);
-    }
 
     await fresh(c, base, '?seed=18', seen);
     await shot('03-menu', 1200);
@@ -174,7 +169,7 @@ async function capture(vp) {
     await waitState(c, 'levelover', 8000);
     await shot('24-puzzle-cleared', 900);
 
-    await fresh(c, base, '?seed=1', { tutorialSeen: true, calibrated: true, sound: false, vibration: false, guided: false });
+    await fresh(c, base, '?seed=1', { calibrated: true, sound: false, vibration: false, guided: false });
     await c.click('#play-ai');
     await waitState(c, 'select');
     await sleep(2400);
