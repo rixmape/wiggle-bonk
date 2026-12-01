@@ -27,8 +27,11 @@ Hexagon badges drop in the bog when power-ups are on, two per round, topped up w
 | Shield | Sun hexagon, shield icon | The comet survives one gobbler, then the shield pops | Paper bubble with a sun ring around the tip |
 | Split | Lilac hexagon, fork icon | The comet forks in two and both steer the same way. Either can bonk. A gobbled comet vanishes while the other flies on. | Two comets |
 | Freeze | Sky hexagon, snowflake icon | Wandering gobblers stop where they are | Dashed frost rings and cracks on every gobbler |
+| Dodge | Pale pink hexagon, hop-arrow icon | After the shot, the collector taps the left or right side of one of their own blips to hide a one-time sidestep there. The first enemy comet that comes within 30 units of that blip's edge (`DODGE.reach`) fires it: the blip hops up to 2.4 radii that way (the other way if blocked), a "Nope!" pops and the trigger is spent. | A pink hop arrow beside the armed blip, drawn only for its owner. In Play with Friend it shows only while the owner holds the phone. Bots never see it. |
 
-Power-ups last for the rest of the shot that grabbed them, not for a time. A duration ring would have nothing to count down, so the game has none. The per-shot indicators above show what is active.
+Dodge drops more often for the side about to shoot the more blips it trails by: its spawn weight is `1 + 1.5 × deficit` against 1 for every other kind (`dodgeWeight` in `src/logic.js`). A side that loses 2 or more blips to one enemy shot is granted a Dodge to arm at the start of its next turn, when Dodge is on and it has none armed. Bots arm theirs on their most exposed blip, toward the roomier side, and steer for a Dodge badge when they have none.
+
+Shield, Split and Freeze last for the rest of the shot that grabbed them, not for a time. A Dodge waits armed until it fires or the round ends. A duration ring would have nothing to count down, so the game has none. The per-shot indicators above show what is active.
 
 ## Board themes
 
@@ -48,7 +51,7 @@ Moving gobblers (off, slow, fast) sway sideways from where they were planted onc
 | Play the Bots | Setup, then you against the AI. Bots plan with the same physics (ice momentum, wind, where moving gobblers will be). Hard bots also try several aim lines. |
 | Play with Friend | Setup, then two players on one phone. A handoff scene appears between placements and turns. Player 2's turns render the board rotated 180°. |
 | Daily Board | You against Medium bots on a board seeded from the UTC date (`dailySeed`, FNV-1a of `daily:YYYY-MM-DD`). The setup is fixed per date (`dailySetup`) and shown read-only. Your first run each day is scored from your first Ready. Later runs that day are practice and are not resumed. An explicit quit records a loss, a run from a past date expires as a loss, and backing out of the first placement records nothing. The match card offers "Share my grid" (see Sharing). |
-| Puzzles | Twelve hand-made solo boards (`LEVELS`). Bonk every square blip within par + 3 shots. Stars are 3 at par, 2 at par + 1, otherwise 1. Puzzles unlock in order. |
+| Puzzles | Thirteen hand-made solo boards (`LEVELS`). The last, Nope Hop, shows its enemy blip's armed Dodge as a lesson. Bonk every square blip within par + 3 shots. Stars are 3 at par, 2 at par + 1, otherwise 1. Puzzles unlock in order. |
 | Demo | `?demo&speed=N&seed=N` plays a best-of-five match AI against AI, fast-forwarded N times |
 
 ## Resume
@@ -109,6 +112,7 @@ Every preset uses 4 blips per team and all three power-up kinds, subject to the 
 | Shield | On, Off | Power-ups on and at least one gobbler |
 | Split | On, Off | Power-ups on |
 | Freeze | On, Off | Power-ups on and moving gobblers |
+| Dodge | On, Off | Power-ups on |
 
 Daily Board, Puzzles, the warm-up and Demo lock the whole setup. Every dependency lives in `src/rules.js` (`SETUP_RULES`, `PRESETS`, `presetOf`, `migrateSetups`, `SETTING_RULES`, unlocks and `backTarget`). The game, the setup screen, Surprise me and the AI read the effective setup from `effectiveSetup` and `boardFor`, so nothing unavailable can take effect.
 

@@ -808,6 +808,20 @@ try {
     expect((await snap(c)).turn?.frozen && d.frozen && JSON.stringify(d.holePositions) === JSON.stringify(f0), 'frozen gobblers stop and turn icy');
   });
 
+  await check('dodge: the armed blip shows its hop arrow, hops when the comet nears and the arrow is spent', async () => {
+    await launchLevel(12, seen, { stars: Array(12).fill(1) });
+    await sleep(100);
+    let s = await snap(c);
+    expect(s.world.dodges.enemy && (await drawn()).dodges.includes('enemy'), 'hop arrow drawn on the armed blip');
+    const x0 = s.world.bases.enemy[0].x;
+    await c.tapAt(...Object.values(await toScreen(c, s.world.bases.player[0])));
+    await waitState('aim');
+    await c.waitFor('(() => { const s = window.wiggleBonk.snapshot(); return s.state !== "aim" || (s.turn && s.turn.dodged); })()', 6000);
+    await sleep(60);
+    s = await snap(c);
+    expect(s.world.dodges.enemy === null && s.world.bases.enemy[0].x > x0 + 20 && !(await drawn()).dodges.length && /Nope/.test(await text('toast')), `hopped right with a Nope ${x0} -> ${s.world.bases.enemy[0].x}`);
+  });
+
   await check('puzzles: stars, saved progress and unlocking in order', async () => {
     await launchLevel(0);
     expect(await text('score-you-name') === 'Shots left' && await text('score-you') === '4', 'shots left in the HUD');
@@ -826,7 +840,7 @@ try {
     await waitState('campaign');
     const tiles = await c.evaluate("[...document.querySelectorAll('.level-tile')].map((t) => t.getAttribute('aria-disabled'))");
     expect(tiles[0] === 'false' && tiles[1] === 'false' && tiles.slice(2).every((x) => x === 'true'), `unlock order ${tiles}`);
-    expect(/3 of 36/.test(await text('campaign-stars')), await text('campaign-stars'));
+    expect(/3 of 39/.test(await text('campaign-stars')), await text('campaign-stars'));
     await c.click('.level-tile[data-level="5"]');
     await sleep(150);
     expect(await state(c) === 'campaign' && /Clear puzzle 5 first/.test(await text('toast')), `locked puzzle explains itself: ${await text('toast')}`);

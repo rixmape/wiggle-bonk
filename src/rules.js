@@ -18,10 +18,10 @@ export const SETUP_KEYS = [...Object.keys(CHOICES), ...FLAGS, ...Object.keys(NUM
 
 export const DEFAULT_SETUP = Object.freeze({
   difficulty: 'medium', theme: 'meadow', rounds: 5, tracerSpeed: 'normal', gobblerMove: 'off',
-  powerUps: true, shield: true, split: true, freeze: true,
+  powerUps: true, shield: true, split: true, freeze: true, dodge: true,
   ...Object.fromEntries(Object.entries(BOARD_SPEC).map(([k, s]) => [k, s.fallback])),
 });
-const OFF = Object.freeze({ gobblerMove: 'off', powerUps: false, shield: false, split: false, freeze: false });
+const OFF = Object.freeze({ gobblerMove: 'off', powerUps: false, shield: false, split: false, freeze: false, dodge: false });
 
 const LOCKS = Object.freeze({
   daily: 'The Daily Board is the same for everyone today, so its setup is fixed.',
@@ -45,6 +45,7 @@ export const SETUP_RULES = Object.freeze({
   shield: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : s.holeCount > 0 ? null : 'Shields block gobblers, and there are none.') },
   split: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : null) },
   freeze: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : s.holeCount > 0 && s.gobblerMove !== 'off' ? null : 'Freeze needs moving gobblers.') },
+  dodge: { offered: () => true, needs: (s) => (!s.powerUps ? 'Turn power-ups on first.' : null) },
 });
 
 /** Device settings and features with what they need. */
@@ -103,9 +104,9 @@ export function settingOption(key, settings) {
 
 /** One-tap setups shown first on the setup screen. They leave the board theme alone. */
 export const PRESETS = Object.freeze({
-  easy: Object.freeze({ difficulty: 'easy', rounds: 3, tracerSpeed: 'slow', gobblerMove: 'off', holeCount: 4, holeSize: 12, baseCount: 4, baseSize: 28, powerUps: true, shield: true, split: true, freeze: true }),
-  medium: Object.freeze({ difficulty: 'medium', rounds: 5, tracerSpeed: 'normal', gobblerMove: 'off', holeCount: 7, holeSize: 14, baseCount: 4, baseSize: 24, powerUps: true, shield: true, split: true, freeze: true }),
-  hard: Object.freeze({ difficulty: 'hard', rounds: 5, tracerSpeed: 'fast', gobblerMove: 'slow', holeCount: 10, holeSize: 16, baseCount: 4, baseSize: 20, powerUps: true, shield: true, split: true, freeze: true }),
+  easy: Object.freeze({ difficulty: 'easy', rounds: 3, tracerSpeed: 'slow', gobblerMove: 'off', holeCount: 4, holeSize: 12, baseCount: 4, baseSize: 28, powerUps: true, shield: true, split: true, freeze: true, dodge: true }),
+  medium: Object.freeze({ difficulty: 'medium', rounds: 5, tracerSpeed: 'normal', gobblerMove: 'off', holeCount: 7, holeSize: 14, baseCount: 4, baseSize: 24, powerUps: true, shield: true, split: true, freeze: true, dodge: true }),
+  hard: Object.freeze({ difficulty: 'hard', rounds: 5, tracerSpeed: 'fast', gobblerMove: 'slow', holeCount: 10, holeSize: 16, baseCount: 4, baseSize: 20, powerUps: true, shield: true, split: true, freeze: true, dodge: true }),
 });
 export const PRESET_NAMES = Object.freeze(Object.keys(PRESETS));
 export const PRESET_CHOICES = Object.freeze([...PRESET_NAMES, 'custom']);
@@ -184,7 +185,7 @@ export function surpriseSetup(rand, base = DEFAULT_SETUP) {
     ...clampSetup(base),
     theme: any(CHOICES.theme), rounds: any(CHOICES.rounds), tracerSpeed: any(CHOICES.tracerSpeed), gobblerMove: any(CHOICES.gobblerMove),
     powerUps: rand() < 0.8, shield: rand() < 0.75, split: rand() < 0.75, freeze: rand() < 0.75,
-    holeCount: span(3, 11), holeSize: span(10, 20), baseCount: span(2, 6), baseSize: span(18, 30),
+    holeCount: span(3, 11), holeSize: span(10, 20), baseCount: span(2, 6), baseSize: span(18, 30), dodge: rand() < 0.75,
   });
 }
 
@@ -205,7 +206,7 @@ export function levelOption(index, progress) {
   return prev > 0 ? { enabled: true, reason: null } : { enabled: false, reason: `Clear puzzle ${index} first to unlock this one.` };
 }
 
-export const IN_MATCH = new Set(['select', 'aim', 'ai', 'resolve', 'handoff', 'round']);
+export const IN_MATCH = new Set(['arm', 'select', 'aim', 'ai', 'resolve', 'handoff', 'round']);
 export const NO_BACK = new Set(['menu', 'boot']);
 
 /** Where Back goes from a state: screens return to the page they came from, play opens Pause, Pause resumes. */

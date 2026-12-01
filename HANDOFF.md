@@ -7,9 +7,10 @@
 | Repo | https://github.com/rixmape/wiggle-bonk |
 | Build | Static PWA, vanilla JS and canvas, no build step and no dependencies. Every path is relative (`./`), so the site works under `/wiggle-bonk/`. |
 | Docs | Player guide `README.md`, rules and storage `docs/RULES.md`, look and controls `DESIGN.md`, performance `docs/perf/METHOD.md` and `docs/perf/RESULTS.md` |
-| Service worker | `CACHE = 'wiggle-bonk-v18'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
+| Service worker | `CACHE = 'wiggle-bonk-v19'` in `sw.js`. Bump it whenever a precached file changes, then run `node tests/hash-assets.mjs`. The unit tests fail otherwise. |
 | Screenshots | `docs/screenshots/<W>x<H>/`, 29 screens per viewport, from `tests/screenshots.mjs`. `01-warm-up-calibrate-offer` is not captured yet. |
-| Power-ups | Per-shot, not timed, so there is no duration ring. Each has an on-board indicator (`docs/RULES.md`). |
+| Power-ups | Shield, Split and Freeze are per-shot, not timed, so there is no duration ring. Dodge is armed on a blip and hidden from the opponent until it fires. Each has an on-board indicator (`docs/RULES.md`). |
+| Dodge to playtest | `DODGE` in `src/logic.js` (reach, hop, catch-up weight, grant threshold). Screenshots and frame-rate figures predate Dodge and the `arm` state. |
 | Tilt on a phone | Emulated in headless Chrome with mobile metrics, touch input and synthetic `deviceorientation` events, including a stubbed iOS `requestPermission` (`mobile tilt` check in `tests/browser.mjs`). It covers tilt as default, tap-anywhere bonk with Pause still working, calibrated sensitivity at four lean ranges and steering proportional to lean. Hands-on feel on a physical phone remains a manual check for the user. |
 | Untested on real devices | Frame rate on a real mid-range Android phone (headless proxy only), half-field multi-touch feel, the Android back gesture in an installed PWA, haptics including the near-gobbler buzz, audio on iOS silent mode, the `navigator.share` path of the daily grid, two real tabs sharing a match (simulated in headless Chrome) |
 | Control-mode copy | Warm-up prompts and hints (`guidedCopy`, `guidedPrompt` in `src/campaign.js`) use tilt wording while tilt steering has a reading, and touch wording otherwise. They repaint the moment the first tilt reading arrives. |
@@ -19,7 +20,7 @@
 
 | Figure | Value | Source |
 |---|---|---|
-| Unit tests | 101 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
+| Unit tests | 108 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
 | Browser checks | 70 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
 | Layout | Zero layout issues on 36 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
 | Frame rate | 60 fps in every scenario at 6x and 4x CPU throttling, details in `docs/perf/RESULTS.md` | `tests/perf.mjs` on commit `e5f9fcf`, 2026-12-01, demiurge |

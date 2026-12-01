@@ -23,7 +23,7 @@ export const TEAM_COLORS = Object.freeze({
 export const MAX_DPR = 2;
 const pixelRatio = (cap = MAX_DPR) => Math.min(cap, globalThis.devicePixelRatio || 1);
 export const TEAM_SHAPE = Object.freeze({ player: 'round', enemy: 'square' });
-export const POWER_LOOK = Object.freeze({ shield: { fill: PALETTE.sun, shape: 'shield' }, split: { fill: PALETTE.lilac, shape: 'fork' }, freeze: { fill: PALETTE.sky, shape: 'flake' } });
+export const POWER_LOOK = Object.freeze({ shield: { fill: PALETTE.sun, shape: 'shield' }, split: { fill: PALETTE.lilac, shape: 'fork' }, freeze: { fill: PALETTE.sky, shape: 'flake' }, dodge: { fill: PALETTE.melonSoft, shape: 'hop' } });
 const FONT = '"Baloo 2", "Nunito", ui-rounded, system-ui, sans-serif';
 const TAU = Math.PI * 2;
 const PROPS = terrainProps();
@@ -380,6 +380,9 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
       ctx.strokeStyle = PALETTE.paper;
       ctx.lineWidth = 2.6;
       ctx.stroke();
+    } else if (look.shape === 'hop') {
+      hopArrow(r * 0.62, 5.6, PALETTE.ink);
+      hopArrow(r * 0.62, 2.6, PALETTE.paper);
     } else {
       ctx.lineWidth = 4.2;
       ctx.beginPath();
@@ -388,6 +391,29 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
       circle(0, 0, r * 0.17);
       ctx.fill(); ctx.stroke();
     }
+  }
+
+  function hopArrow(k, width, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(-k * 0.85, k * 0.55);
+    ctx.quadraticCurveTo(-k * 0.2, -k * 1.1, k * 0.7, -k * 0.05);
+    ctx.moveTo(k * 0.2, -k * 0.2); ctx.lineTo(k * 0.72, -k * 0.02); ctx.lineTo(k * 0.62, -k * 0.58);
+    ctx.stroke();
+  }
+
+  /** The owner's secret marker for an armed dodge: a pulsing hop arrow beside the blip, pointing the way it will jump. */
+  function dodgeMark(b, dir, ta) {
+    ctx.save();
+    ctx.translate(b.x + dir * (b.r + 13), b.y - b.r * 0.2 + Math.sin(ta * 5) * 1.5);
+    ctx.scale(dir, 1);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.setLineDash([]);
+    hopArrow(11, 6, PALETTE.ink);
+    hopArrow(11, 3, PALETTE.melonSoft);
+    ctx.restore();
   }
 
   function hexagon(r) {
@@ -421,7 +447,7 @@ function painter(ctx, stats, colors = { team: TEAM_COLORS.standard }, sprite = n
     ctx.restore();
   }
 
-  return { ctx, blip, blipBase, blipTop, knockedOut, knockedOutBody, body, star, sparkle, power, powerIcon, outfit, circle, unitGlow };
+  return { ctx, blip, blipBase, blipTop, knockedOut, knockedOutBody, body, star, sparkle, power, powerIcon, dodgeMark, outfit, circle, unitGlow };
 }
 
 const UNIT_GRADIENTS = Object.freeze({
@@ -464,7 +490,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
   const view = { scale: 1, ox: 0, oy: 0, dpr: 1, cw: 1, ch: 1, left: 0, top: 0 };
   const stats = {
     overscan: 0, faceOnTop: false, labelBoxes: [], holes: 0, holePositions: [], labels: 0, rings: 0, shake: { x: 0, y: 0 }, bases: { player: 0, enemy: 0 }, puddles: [],
-    powers: [], shields: 0, branches: 0, frozen: false, theme: 'meadow', streaks: 0, outfits: 0, shapes: {},
+    powers: [], shields: 0, branches: 0, frozen: false, theme: 'meadow', streaks: 0, outfits: 0, shapes: {}, dodges: [],
     frames: 0, backPaints: 0, dpr: 1, palette: 'standard', idlePulse: false,
   };
   const look = { team: TEAM_COLORS.standard };
@@ -1111,7 +1137,7 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
     const { world, turn, flip, t, shake = 0, calm = false } = scene;
     const ta = calm ? 0 : t;
     const { dpr, scale, ox, oy } = view;
-    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, idlePulse: false });
+    Object.assign(stats, { holes: 0, holePositions: [], labels: 0, rings: 0, bases: { player: 0, enemy: 0 }, puddles: [], labelBoxes: [], faceOnTop: false, powers: [], shields: 0, branches: 0, frozen: false, streaks: 0, outfits: 0, shapes: {}, idlePulse: false, dodges: [] });
     stats.frames += 1;
     stats.shake = shakeOffset(calm ? 0 : shake, t);
     const theme = world?.theme ?? scene.theme ?? 'meadow';
@@ -1178,6 +1204,8 @@ export function createRenderer(canvas, { maxDpr = MAX_DPR } = {}) {
         if (scene.idle && scene.idle.side === side && scene.idle.index === i && b.alive) idleRing(drawn, t - scene.idle.since);
         if (glow) top.push([drawn, i, side, opts]);
         else paint.blip(drawn, i, side, t, ta, opts);
+        const armed = (scene.dodgeSides ?? []).includes(side) ? world.dodges?.[side] : null;
+        if (armed && armed.index === i && b.alive && !placing) { mark(drawn.x + armed.dir * (b.r + 13), drawn.y, 20); paint.dodgeMark(drawn, armed.dir, ta); stats.dodges.push(side); }
       });
     }
     if (turn) cometTurn(turn, t);

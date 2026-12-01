@@ -12,7 +12,7 @@ const STORE = {
   setup: 'wiggle-bonk.setup.v2', legacySetup: 'wiggle-bonk.setup.v1', campaign: 'wiggle-bonk.campaign.v1', stats: 'wiggle-bonk.stats.v1',
   run: 'wiggle-bonk.run.v1', legacyRun: 'wiggle-bonk.dailyrun.v1', session: 'wiggle-bonk.session',
 };
-const GAME_STATES = new Set(['place', 'select', 'aim', 'ai', 'resolve']);
+const GAME_STATES = new Set(['place', 'arm', 'select', 'aim', 'ai', 'resolve']);
 const PAUSABLE = new Set([...GAME_STATES, 'round', 'handoff']);
 const MATCH_STATES = new Set([...PAUSABLE, 'paused']);
 const BOARD_STATES = new Set([...GAME_STATES, 'paused', 'over', 'round', 'levelover']);
@@ -37,7 +37,7 @@ const THEME_NOTES = {
   ice: 'Slippery! Turns keep going.',
   windy: 'A breeze pushes you sideways.',
 };
-const POWER_FLASH = { shield: 'Shield up!', split: 'Split shot!', freeze: 'Freeze!' };
+const POWER_FLASH = { shield: 'Shield up!', split: 'Split shot!', freeze: 'Freeze!', dodge: 'Dodge! Hide it after this shot' };
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -278,6 +278,8 @@ function refreshPrompt() {
   } else if (app.state === 'select') {
     const ask = app.mode === 'pvp' ? `${sideName(app.turnSide)}, tap a blip to launch` : app.daily ? 'Your turn! Tap a blip' : 'Your turn! Tap a blip to launch';
     setPill(text, ask);
+  } else if (app.state === 'arm') {
+    setPill(text, `${app.mode === 'pvp' ? `${sideName(app.arm.side)}, hide` : 'Hide'} your Dodge: tap a blip's left or right side`);
   } else if (app.state === 'resolve') {
     text.textContent = app.resolveText;
   } else if (app.state === 'ai') {
@@ -406,10 +408,45 @@ function finishPlacement() {
   saveRun();
 }
 
+/** True when side has a dodge to arm; bots arm theirs at once and report false. */
+function needsArming(side) {
+  if (!app.world.dodgeOwed?.[side] || !L.aliveIndices(app.world, side).length) return false;
+  if (isHuman(side)) return true;
+  const pick = L.botDodge(app.world, side);
+  app.world = L.armDodge(app.world, side, pick.index, pick.dir);
+  return false;
+}
+
+/** Lets a human hide their dodge on one of their blips, then continues. */
+function beginArm(side, then) {
+  app.arm = { side, then };
+  app.select = { side, cursor: L.aliveIndices(app.world, side)[0], showCursor: app.keyboard };
+  setState('arm');
+}
+
+function armAt(index, dir) {
+  const { side, then } = app.arm;
+  app.world = L.armDodge(app.world, side, index, dir);
+  app.arm = null;
+  app.select = null;
+  juice.sfx.place();
+  toast('Dodge hidden!', 'nope');
+  then();
+}
+
+/** Sides whose armed dodge the board may show: only the player holding the screen sees their own. */
+function dodgeSides() {
+  if (app.mode === 'demo') return [];
+  if (puzzleMode()) return ['player', 'enemy'];
+  if (app.mode !== 'pvp') return ['player'];
+  return ['arm', 'select', 'aim', 'resolve'].includes(app.state) ? [app.turnSide] : [];
+}
+
 function beginSide(side) {
   app.turnSide = side;
   app.turn = null;
   app.flip = app.mode === 'pvp' && side === 'enemy';
+  if (needsArming(side)) { beginArm(side, () => beginSide(side)); return; }
   if (isHuman(side)) {
     app.select = { side, cursor: L.aliveIndices(app.world, side)[0], showCursor: app.keyboard };
     setState('select');
@@ -457,9 +494,16 @@ function flash(text) {
 }
 
 function advanceTrace(dt, steer) {
-  const before = { touching: L.tapTarget(app.turn), slipped: app.turn.slipped, taken: app.turn.taken.length, pops: app.turn.pops };
+  const before = { touching: L.tapTarget(app.turn), slipped: app.turn.slipped, taken: app.turn.taken.length, pops: app.turn.pops, dodged: app.turn.dodged };
   app.turn = L.stepTrace(app.world, app.turn, dt, steer);
   const human = isHuman(app.turn.side);
+  if (app.turn.dodged && !before.dodged) {
+    app.world = L.liveWorld(app.world, app.turn);
+    puff(app.turn.dodged.from);
+    juice.sfx.pop();
+    toast('Nope!', 'nope');
+    flash(human ? 'It dodged you!' : 'Your blip dodged!');
+  }
   if (app.turn.taken.length > before.taken) {
     const kind = app.world.powers[app.turn.taken.at(-1)].kind;
     juice.sfx.power();
@@ -572,8 +616,9 @@ function advance() {
   }
   const lost = L.loser(app.world);
   if (lost) { finishRound(lost); return; }
-  if (!app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount, 7919)) >>> 0);
+  if (needsArming(app.turnSide)) { beginArm(app.turnSide, advance); return; }
   const next = L.opponent(app.turnSide);
+  if (!app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount, 7919)) >>> 0, next);
   app.turnCount += 1;
   if (app.mode === 'pvp') handoff(next, 'Your turn. Grab the phone!', () => beginSide(next));
   else beginSide(next);
@@ -844,7 +889,8 @@ function sceneNow() {
     calm: motionCalm(),
     particles: app.particles,
     place: app.state === 'place' ? app.place : null,
-    select: app.state === 'select' ? app.select : null,
+    select: app.state === 'select' || app.state === 'arm' ? app.select : null,
+    dodgeSides: dodgeSides(),
     hideSide: app.place && (app.mode === 'pvp' || app.state === 'place') ? L.opponent(app.place.side) : null,
     tapLabel: app.state === 'aim',
     tapGuide: settings.tapGuide,
@@ -893,6 +939,10 @@ function onPress(p, pointerId, clientX) {
     const own = app.world.bases[app.turnSide];
     const i = L.baseAt(own.map((b) => (b.alive ? b : { ...b, r: -999 })), p, 22);
     if (i >= 0) launch(i);
+  } else if (app.state === 'arm') {
+    const own = app.world.bases[app.arm.side];
+    const i = L.baseAt(own.map((b) => (b.alive ? b : { ...b, r: -999 })), p, 22);
+    if (i >= 0) armAt(i, p.x < own[i].x ? -1 : 1);
   } else if (app.state === 'aim' && !tiltSteering()) {
     fieldTouches.set(pointerId, fieldHalf(clientX));
     canvas.setPointerCapture?.(pointerId);
@@ -958,7 +1008,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     keys.add(e.key);
     app.keyboard = true;
-    if (app.state === 'select') {
+    if (app.state === 'select' || app.state === 'arm') {
       app.select.showCursor = true;
       const alive = L.aliveIndices(app.world, app.turnSide);
       const step = (e.key === 'ArrowRight') !== app.flip ? 1 : -1;
@@ -971,6 +1021,7 @@ window.addEventListener('keydown', (e) => {
     if (document.activeElement?.closest?.('button')) return;
     e.preventDefault();
     if (app.state === 'select' && app.select.cursor !== undefined) launch(app.select.cursor);
+    else if (app.state === 'arm' && app.select.cursor !== undefined) armAt(app.select.cursor, L.roomierDir(app.world, app.arm.side, app.select.cursor));
     else if (app.state === 'aim') humanTap();
   }
 });
@@ -1202,8 +1253,8 @@ function resumeRun(run) {
   refreshScores();
   const lost = L.loser(app.world);
   if (lost) { app.turnSide = L.opponent(run.round.turnSide); finishRound(lost); return; }
-  if (!run.midTurn && !app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount - 1, 7919)) >>> 0);
   const side = run.midTurn ? L.opponent(run.round.turnSide) : run.round.turnSide;
+  if (!run.midTurn && !app.world.powers.length) app.world = L.stockPowers(app.world, (app.roundSeedValue + Math.imul(app.turnCount - 1, 7919)) >>> 0, side);
   if (run.midTurn) app.turnCount += 1;
   const note = run.midTurn ? 'Welcome back! The shot in flight counted as a miss.' : WELCOME[mode];
   if (mode === 'pvp') { handoff(side, note, () => beginSide(side)); saveRun(); return; }
@@ -1646,7 +1697,7 @@ window.wiggleBonk = Object.freeze({
     nearCues: app.nearCues, bonkLog: app.bonkLog, setupStore, settings, motion: body.dataset.motion, running, ticks: app.ticks, steerHint: app.steerHintUntil > app.t,
     shake: app.shake, shakePeak: app.shakePeak, matches: app.matches, bonks: app.bonks, armed: L.tapArmed(app.turn), steer: app.state === 'aim' ? steerInput() : 0,
     turn: app.turn && { side: app.turn.side, tip: L.tipOf(app.turn), heading: app.turn.heading, touching: L.tapTarget(app.turn), phase: app.turn.phase, travelled: app.turn.travelled,
-      time: app.turn.time, shield: app.turn.shield, taken: app.turn.taken, twin: Boolean(app.turn.twin), frozen: app.turn.frozenAt !== null },
+      time: app.turn.time, shield: app.turn.shield, taken: app.turn.taken, twin: Boolean(app.turn.twin), frozen: app.turn.frozenAt !== null, dodge: app.turn.dodge, dodged: app.turn.dodged },
   })),
   drawn: () => JSON.parse(JSON.stringify(renderer.stats)),
   toScreen: (x, y) => renderer.toScreen({ x, y }, app.flip),

@@ -47,6 +47,8 @@ export const LEVELS = Object.freeze([
     player: [P(70, 600), P(180, 620), P(290, 600)], enemy: [P(60, 150), P(150, 200), P(230, 140), P(310, 200)],
     holes: [{ x: 80, y: 330, r: 18 }, { x: 180, y: 380, r: 20 }, { x: 280, y: 330, r: 18 }, { x: 130, y: 450, r: 16 }, { x: 240, y: 450, r: 16 }],
     powers: [{ x: 180, y: 490, kind: 'shield' }, { x: 300, y: 480, kind: 'split' }], par: 4 },
+  { name: 'Nope Hop', hint: 'That blip hides a Dodge and hops right when you get close. Swing in from the right!', theme: 'meadow', gobblerMove: 'off', tracerSpeed: 'normal', wind: 0,
+    player: [P(180, 600)], enemy: [P(150, 170)], holes: [], powers: [], dodges: { enemy: { index: 0, dir: 1 } }, par: 1 },
 ].map((l, i) => Object.freeze({ ...l, id: i, shots: l.par + 3 })));
 
 export const MAX_STARS = LEVELS.length * 3;
@@ -77,7 +79,7 @@ export function guidedPrompt(level, mode, { launched, steered, glowing }) {
 /** The fixed setup a puzzle plays with, for the setup rules and the HUD. */
 export const levelSetup = (level) => ({ theme: level.theme, gobblerMove: level.gobblerMove, tracerSpeed: level.tracerSpeed, baseCount: level.enemy.length, baseSize: R, holeCount: level.holes.length, powerUps: level.powers.length > 0 });
 
-/** A ready-to-play world for a puzzle: fixed blips, gobblers, power-ups, theme and wind. */
+/** A ready-to-play world for a puzzle: fixed blips, gobblers, power-ups, armed dodges, theme and wind. */
 export function levelWorld(level) {
   const blip = (p) => ({ x: p.x, y: p.y, r: R, alive: true });
   return {
@@ -85,6 +87,7 @@ export function levelWorld(level) {
     bases: { player: level.player.map(blip), enemy: level.enemy.map(blip) },
     theme: level.theme, speed: SPEEDS[level.tracerSpeed], move: level.gobblerMove, wind: level.wind * 20,
     powers: level.powers.map((p) => ({ ...p })), powerKinds: [...new Set(level.powers.map((p) => p.kind))],
+    dodges: { player: null, enemy: level.dodges?.enemy ? { ...level.dodges.enemy } : null },
   };
 }
 

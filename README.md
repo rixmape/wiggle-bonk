@@ -24,13 +24,13 @@ New here? The game opens on a three-shot warm-up that teaches launching, steerin
 | Play the Bots | You against Easy, Medium or Hard bots that use the same physics as you |
 | Play with Friend | Two players on one phone. Pass it over between turns, no peeking! |
 | Daily Board | Everyone gets the same board each day. Your first run counts. Share your result as an emoji grid. |
-| Puzzles | Twelve hand-made boards that unlock in order. Bonk every square blip before you run out of shots, and clear it within par for three stars. Run out of shots and the puzzle is failed, so try again! |
+| Puzzles | Thirteen hand-made boards that unlock in order. Bonk every square blip before you run out of shots, and clear it within par for three stars. Run out of shots and the puzzle is failed, so try again! |
 
 ## Goodies
 
 | Feature | What it does |
 |---|---|
-| Power-ups | Fly through a hexagon to grab it. A Shield beats one gobbler, a Split forks your comet and a Freeze stops wandering gobblers. Each lasts one shot. |
+| Power-ups | Fly through a hexagon to grab it. A Shield beats one gobbler, a Split forks your comet and a Freeze stops wandering gobblers, each for one shot. A Dodge hides a secret sidestep on one of your blips that makes the next enemy comet go "Nope!". |
 | Board themes | Meadow plays it straight, Ice keeps your comet turning after you let go and Windy pushes it sideways |
 | Quick setup | Pick Easy, Medium or Hard in one tap, or open Custom to tune every knob |
 | Wardrobe | Win matches and earn puzzle stars to dress your blips in bow ties, shades and more |

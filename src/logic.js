@@ -19,8 +19,9 @@ export const DIFFICULTIES = ['easy', 'medium', 'hard'];
 export const THEMES = ['meadow', 'ice', 'windy'];
 export const SPEEDS = Object.freeze({ slow: 0.8, normal: 1, fast: 1.25 });
 export const MOVES = Object.freeze({ off: 0, slow: 0.7, fast: 1.4 });
-export const POWER_KINDS = ['shield', 'split', 'freeze'];
+export const POWER_KINDS = ['shield', 'split', 'freeze', 'dodge'];
 export const POWER = Object.freeze({ r: 20, reach: 4, perRound: 2, gap: 12 });
+export const DODGE = Object.freeze({ reach: 30, hop: 2.4, gap: 14, catchUp: 1.5, grant: 2 });
 export const ICE = Object.freeze({ grip: 3 });
 export const WIND = Object.freeze({ speed: 20 });
 export const MOVE_AMP = 46;
@@ -305,7 +306,7 @@ export function startTurn(world, side, baseIndex) {
   const start = { x: base.x + Math.cos(heading) * base.r, y: base.y + Math.sin(heading) * base.r };
   return {
     side, baseIndex, heading, spin: 0, points: [start], travelled: 0, touching: -1, touchTime: 0, inside: false, grace: 0, slipped: 0,
-    time: 0, taken: [], shield: false, phased: -1, pops: 0, frozenAt: null, twin: null, stubs: [], phase: 'trace', outcome: null,
+    time: 0, taken: [], shield: false, phased: -1, pops: 0, frozenAt: null, dodge: false, dodged: null, twin: null, stubs: [], phase: 'trace', outcome: null,
   };
 }
 
@@ -322,7 +323,8 @@ export function baseUnder(world, side, p) {
 const BRANCH_KEYS = ['points', 'heading', 'spin', 'travelled', 'touching', 'touchTime', 'inside', 'grace', 'slipped'];
 const branchOf = (t) => Object.fromEntries(BRANCH_KEYS.map((k) => [k, t[k]]));
 
-function advanceBranch(world, side, shared, b, dt, steer, time0) {
+function advanceBranch(world0, side, shared, b, dt, steer, time0) {
+  let world = liveWorld(world0, shared);
   const fwd = forwardHeading(side);
   const want = clamp(steer, -1, 1) * TRACER.turnRate;
   const base = TRACER.speed * (world.speed ?? 1);
@@ -353,6 +355,7 @@ function advanceBranch(world, side, shared, b, dt, steer, time0) {
       if (p.kind === 'shield') s.shield = true;
       if (p.kind === 'freeze' && s.frozenAt === null) s.frozenAt = time;
       if (p.kind === 'split') s.split = true;
+      if (p.kind === 'dodge') s.dodge = true;
     });
     if (tip.x < 0 || tip.x > W || tip.y < 0 || tip.y > H) {
       slipped += touching >= 0 ? 1 : 0;
@@ -368,6 +371,10 @@ function advanceBranch(world, side, shared, b, dt, steer, time0) {
       slipped += touching >= 0 ? 1 : 0;
       touching = -1;
       return done('hole');
+    }
+    if (!s.dodged) {
+      const hop = dodgeTrigger(world, side, tip);
+      if (hop) { s = { ...s, dodged: { ...hop, time } }; world = liveWorld(world, s); }
     }
     const under = baseUnder(world, side, tip);
     const lingering = under < 0 && touching >= 0 && grace > sub;
@@ -387,7 +394,7 @@ const SPLIT_FORK = 0.32;
 export function stepTrace(world, turn, dt, steer) {
   if (turn.phase !== 'trace') return turn;
   const time = turn.time + dt;
-  const shared = { taken: turn.taken, shield: turn.shield, phased: turn.phased, pops: turn.pops, frozenAt: turn.frozenAt, split: false };
+  const shared = { taken: turn.taken, shield: turn.shield, phased: turn.phased, pops: turn.pops, frozenAt: turn.frozenAt, dodge: turn.dodge, dodged: turn.dodged, split: false };
   const main = advanceBranch(world, turn.side, shared, branchOf(turn), dt, steer, time);
   let s = main.s;
   let twin = turn.twin;
@@ -432,9 +439,74 @@ export function tap(world, turn) {
   return { world: withBases(world, foe, bases), turn: { ...turn, phase: 'done', outcome: { kind: 'hit', index: indices[0], indices, at } } };
 }
 
-/** World after a finished turn: power-ups the tracer collected are gone. */
-/** World after a finished turn: collected power-ups are gone and moving gobblers pick a new sway phase. */
-export const settleTurn = (world, turn) => ({ ...world, sway: (world.sway ?? 0) + 1, powers: (world.powers ?? []).filter((_, i) => !turn.taken.includes(i)) });
+/** World after a finished turn: collected power-ups are gone, a fired dodge has hopped, dodges are owed to their collector or to a side that lost DODGE.grant blips in one shot, and moving gobblers pick a new sway phase. */
+export function settleTurn(world, turn) {
+  const w = liveWorld(world, turn);
+  const victim = opponent(turn.side);
+  const crushed = turn.outcome?.kind === 'hit' && turn.outcome.indices.length >= DODGE.grant && (w.powerKinds ?? []).includes('dodge') && !w.dodges?.[victim];
+  const owed = { ...w.dodgeOwed, ...(turn.dodge ? { [turn.side]: true } : {}), ...(crushed ? { [victim]: true } : {}) };
+  return { ...w, sway: (w.sway ?? 0) + 1, powers: (w.powers ?? []).filter((_, i) => !turn.taken.includes(i)), dodgeOwed: owed };
+}
+
+/** Where blip index of side lands when it sidesteps toward dir (-1 left, 1 right): the farthest clear spot up to DODGE.hop radii away, inside the zone. */
+export function dodgeSpot(world, side, index, dir) {
+  const bases = world.bases[side];
+  const b = bases[index];
+  const live = bases.filter((o, i) => i !== index && o.alive);
+  for (let f = 1; f > 0.05; f -= 0.1) {
+    const c = clampToZone({ x: b.x + dir * f * DODGE.hop * b.r, y: b.y }, side, b.r);
+    if (Math.abs(c.x - b.x) >= b.r && !live.some((o) => dist(o, c) < o.r + b.r + BASE_GAP)) return c;
+  }
+  return null;
+}
+
+/** The armed dodge the opposing side fires when tip comes within DODGE.reach of its blip, as { side, index, from, to }, or null. */
+export function dodgeTrigger(world, side, tip) {
+  const foe = opponent(side);
+  const armed = world.dodges?.[foe];
+  const b = armed && world.bases[foe][armed.index];
+  if (!b?.alive || dist(b, tip) > b.r + DODGE.reach) return null;
+  const to = dodgeSpot(world, foe, armed.index, armed.dir) ?? dodgeSpot(world, foe, armed.index, -armed.dir);
+  return to ? { side: foe, index: armed.index, from: { x: b.x, y: b.y }, to } : null;
+}
+
+/** World with a turn's fired dodge applied: the blip stands at its new spot and the trigger is spent. Idempotent. */
+export function liveWorld(world, turn) {
+  const d = turn?.dodged;
+  if (!d || !world.dodges?.[d.side]) return world;
+  const bases = world.bases[d.side].map((b, i) => (i === d.index ? { ...b, x: d.to.x, y: d.to.y } : b));
+  return { ...withBases(world, d.side, bases), dodges: { ...world.dodges, [d.side]: null } };
+}
+
+/** Arms side's owed dodge on its own live blip index with a hop toward dir (-1 or 1). */
+export function armDodge(world, side, index, dir) {
+  if (!world.bases[side][index]?.alive || (dir !== 1 && dir !== -1)) throw new Error(`cannot arm dodge on ${side}[${index}]`);
+  return { ...world, dodges: { ...world.dodges, [side]: { index, dir } }, dodgeOwed: { ...world.dodgeOwed, [side]: false } };
+}
+
+/** The hop direction with more room for a blip, preferring toward the middle on a tie. */
+export function roomierDir(world, side, index) {
+  const b = world.bases[side][index];
+  const room = (dir) => { const c = dodgeSpot(world, side, index, dir); return c ? Math.abs(c.x - b.x) : 0; };
+  const toMiddle = b.x < W / 2 ? 1 : -1;
+  return room(-toMiddle) > room(toMiddle) ? -toMiddle : toMiddle;
+}
+
+/** A bot's dodge: on the live blip with the most open ground in front of it, hopping toward the roomier side. */
+export function botDodge(world, side) {
+  const foes = world.bases[opponent(side)];
+  const exposure = (b) => -world.holes.filter((h) => Math.abs(h.x - b.x) < h.r + b.r).length * 100 - Math.abs(b.x - W / 2) * 0.1
+    + (foes.some((f) => f.alive && Math.abs(f.x - b.x) < b.r * 2) ? 50 : 0);
+  const own = aliveIndices(world, side);
+  const index = own.reduce((best, i) => (exposure(world.bases[side][i]) > exposure(world.bases[side][best]) ? i : best), own[0]);
+  return { index, dir: roomierDir(world, side, index) };
+}
+
+/** World as side sees it: the opponent's armed dodge is hidden. */
+export const hideDodges = (world, side) => (world.dodges?.[opponent(side)] ? { ...world, dodges: { ...world.dodges, [opponent(side)]: null } } : world);
+
+/** Relative chance of a Dodge drop for side: grows by DODGE.catchUp per blip it trails by. */
+export const dodgeWeight = (world, side) => 1 + DODGE.catchUp * Math.max(0, aliveIndices(world, opponent(side)).length - aliveIndices(world, side).length);
 
 function steerToward(world, turn, target, aimOffset, eye) {
   const tip = tipOf(turn);
@@ -470,15 +542,17 @@ const REACH_VARIANTS = [
   { aim: 0, eye: { ...PERFECT_EYE, lookahead: 110, holeMargin: 14 } },
 ];
 
-function reachesWith(world, side, baseIndex, targetIndex, variant) {
+function reachTurn(world, side, baseIndex, targetIndex, variant) {
   let turn = startTurn(world, side, baseIndex);
   const target = world.bases[opponent(side)][targetIndex];
   for (let f = 0; f < 1200 && turn.phase === 'trace'; f++) {
     turn = stepTrace(world, turn, 1 / 30, steerToward(world, turn, target, variant.aim, variant.eye));
-    if (tapTargets(turn).includes(targetIndex)) return true;
+    if (tapTargets(turn).includes(targetIndex)) return turn;
   }
-  return false;
+  return null;
 }
+const reachesWith = (world, side, baseIndex, targetIndex, variant) => reachTurn(world, side, baseIndex, targetIndex, variant) !== null;
+const reachGrabsDodge = (world, side, baseIndex, targetIndex, variants) => REACH_VARIANTS.slice(0, variants).some((v) => reachTurn(world, side, baseIndex, targetIndex, v)?.dodge);
 
 /** True if a flawless steerer reaches enemy targetIndex from baseIndex under this world's physics, trying a few aim lines and lookaheads so ice momentum and moving gobblers are handled. */
 export function wouldReach(world, side, baseIndex, targetIndex, variants = REACH_VARIANTS.length) {
@@ -509,7 +583,8 @@ export function searchReach(world, side, baseIndex, targetIndex, { step = 0.2, l
 }
 
 /** Chooses the AI's launch base, target, aim offset in base radii, reaction delay, early fumble and imperfect hole-spotting eye. */
-export function planAi(world, side, rand, difficulty = 'medium') {
+export function planAi(seen, side, rand, difficulty = 'medium') {
+  const world = hideDodges(seen, side);
   const level = AI_LEVELS[difficulty] ?? AI_LEVELS.medium;
   const own = aliveIndices(world, side);
   const foes = aliveIndices(world, opponent(side));
@@ -520,7 +595,9 @@ export function planAi(world, side, rand, difficulty = 'medium') {
     [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
   }
   const scouted = pairs.slice(0, level.scout);
-  const [baseIndex, targetIndex] = scouted.find(([b, t]) => wouldReach(world, side, b, t, level.variants)) ?? scouted[0];
+  const wantsDodge = (world.powers ?? []).some((p) => p.kind === 'dodge') && !world.dodges?.[side] && !world.dodgeOwed?.[side];
+  const grabber = wantsDodge ? scouted.find(([b, t]) => reachGrabsDodge(world, side, b, t, level.variants)) : null;
+  const [baseIndex, targetIndex] = grabber ?? scouted.find(([b, t]) => wouldReach(world, side, b, t, level.variants)) ?? scouted[0];
   const fumbleAt = rand() < level.fumble ? 60 + rand() * 240 : null;
   const eye = {
     lookahead: level.lookahead * (0.7 + rand() * 0.6),
@@ -547,6 +624,7 @@ export function playAiTurn(world, side, rand, difficulty, dt = 1 / 60) {
   let turn = startTurn(world, side, plan.baseIndex);
   let w = world;
   for (let f = 0; f < 5000 && turn.phase === 'trace'; f++) {
+    w = liveWorld(w, turn);
     const cmd = aiInput(w, turn, plan);
     ({ world: w, turn } = cmd.tap ? tap(w, turn) : { world: w, turn: stepTrace(w, turn, dt, cmd.steer) });
   }
@@ -667,8 +745,15 @@ export function placeGobblers(world, seed, rawBoard = DEFAULT_BOARD) {
   return { world: { ...world, holes }, notes, guarded: guards.map((g) => g.side) };
 }
 
-/** Tops the board up to POWER.perRound power-ups of the allowed kinds, at seeded spots in the bog clear of gobbler paths and other power-ups. */
-export function stockPowers(world, seed) {
+/** Seeded kind pick where Dodge counts dodgeWeight(world, side) and every other kind counts 1. */
+function pickKind(kinds, r, world, side) {
+  const weights = kinds.map((k) => (k === 'dodge' ? dodgeWeight(world, side) : 1));
+  let left = r * weights.reduce((a, w) => a + w, 0);
+  return kinds.find((_, i) => (left -= weights[i]) < 0) ?? kinds[kinds.length - 1];
+}
+
+/** Tops the board up to POWER.perRound power-ups of the allowed kinds, at seeded spots in the bog clear of gobbler paths and other power-ups; Dodge drops more often for side the further it trails. */
+export function stockPowers(world, seed, side = 'player') {
   const kinds = world.powerKinds ?? [];
   const have = world.powers ?? [];
   if (!kinds.length || have.length >= POWER.perRound) return { ...world, powers: have };
@@ -679,7 +764,7 @@ export function stockPowers(world, seed) {
     && have.every((o) => dist(o, p) >= 2 * POWER.r + POWER.gap);
   const powers = [...have];
   for (let tries = 0; powers.length < POWER.perRound && tries < 400; tries++) {
-    const p = { x: box.left + rand() * (box.right - box.left), y: box.top + rand() * (box.bottom - box.top), kind: kinds[Math.floor(rand() * kinds.length)] };
+    const p = { x: box.left + rand() * (box.right - box.left), y: box.top + rand() * (box.bottom - box.top), kind: pickKind(kinds, rand(), world, side) };
     if (clear(p) && powers.every((o) => dist(o, p) >= 2 * POWER.r + POWER.gap)) powers.push({ x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), kind: p.kind });
   }
   return { ...world, powers };

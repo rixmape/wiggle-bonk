@@ -10,7 +10,7 @@ test('the solo trail has at least 12 hand-made puzzles that teach every mechanic
   assert.ok(LEVELS.length >= 12);
   assert.equal(MAX_STARS, LEVELS.length * 3);
   assert.equal(new Set(LEVELS.map((l) => l.name)).size, LEVELS.length);
-  const used = new Set(LEVELS.flatMap((l) => [l.theme, l.gobblerMove !== 'off' ? `move-${l.gobblerMove}` : null, ...l.powers.map((p) => p.kind)]));
+  const used = new Set(LEVELS.flatMap((l) => [l.theme, l.gobblerMove !== 'off' ? `move-${l.gobblerMove}` : null, ...l.powers.map((p) => p.kind), l.dodges ? 'dodge' : null]));
   for (const need of [...THEMES, ...POWER_KINDS, 'move-slow', 'move-fast']) assert.ok(used.has(need), `some puzzle uses ${need}`);
   for (const [i, l] of LEVELS.entries()) {
     assert.equal(l.id, i);
