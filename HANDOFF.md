@@ -22,7 +22,7 @@
 | Unit tests | 101 pass, 0 fail | `node --test tests/*.test.js` via `./check.sh`, 2026-12-01, demiurge |
 | Browser checks | 70 pass, 0 fail | `tests/browser.mjs` via `./check.sh`, demo seeds 1,2,3, 2026-12-01, demiurge |
 | Layout | Zero layout issues on 36 screens at each of 360x640, 390x844, 430x932 and 1280x800 | `env -u TMPDIR node tests/screenshots.mjs http://localhost:8093/ docs/screenshots`, 2026-12-01, demiurge |
-| Frame rate | See `docs/perf/RESULTS.md` | `tests/perf.mjs`, 2026-11-29, demiurge |
+| Frame rate | 60 fps in every scenario at 6x and 4x CPU throttling, details in `docs/perf/RESULTS.md` | `tests/perf.mjs` on commit `e5f9fcf`, 2026-12-01, demiurge |
 | Rules enumeration | 93,312 mode x setup combinations (6 modes x 15,552 drafts) | `tests/rules.test.js` |
 | AI hit and gobble rates per turn | Easy 0.29 and 0.32, Medium 0.47 and 0.18, Hard 0.73 and 0.07 (400 seeded turns each, default board) | `tests/logic.test.js`, `tests/mechanics.test.js` |
 | Colour-blind look | Teams at least 60 ΔE apart, gobbler rim at least 25 ΔE from both teams, home meadows at least 20 ΔE apart, under protan, deutan and tritan simulation (Machado 2009) | `tests/contrast.test.js` |

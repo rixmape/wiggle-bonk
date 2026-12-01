@@ -2,35 +2,35 @@
 
 Method in `METHOD.md`. Machine demiurge (Intel Core Ultra 9 275HX, 24 threads, Fedora 44, Google Chrome 158.0.8127.88 headless with `--disable-gpu`). Viewport 390 x 844 at device DPR 3. The game caps the raster DPR at 2 (`MAX_DPR`).
 
-## Current tree, 6x CPU throttling, three runs
+## Commit `e5f9fcf`, 6x CPU throttling, three runs
 
-Runs on 2026-11-29 of the comet tree (uncommitted, on top of `368213d`), each started with a 1-minute load average under 2. Ranges are minimum to maximum over runs. Sources `6x-run{1,2,3}-summary.json`, raw frame intervals in `6x-run{1,2,3}-raw.json`.
+Runs on 2026-12-01 of commit `e5f9fcf`, exported with `git archive` and served from a scratch folder. The 1-minute load average stayed near 8 from non-CPU work, so each run started instead when `vmstat` reported at least 95% CPU idle (99 to 100% at every start). Ranges are minimum to maximum over runs. Sources `6x-run{1,2,3}-summary.json`, raw frame intervals in `6x-run{1,2,3}-raw.json`.
 
 | Scenario | fps | p95 ms | Frames over 20 ms | Main thread busy |
 |---|---|---|---|---|
-| Menu | 60 | 16.7 to 16.8 | 0% | 3.6 to 4.0% |
-| Setup | 60 | 16.7 to 16.8 | 0% | 0.4 to 0.5% |
-| Choosing a launcher (bounce) | 60 | 16.7 | 0% | 41.9 to 42.8% |
-| Aim, first 1.5 s | 60 | 16.7 | 0% | 39.4 to 42.3% |
-| Aim, long wiggly comet path | 60 | 16.7 | 0% | 38.4 to 44.8% |
-| Aim, 12 moving gobblers and power-ups | 59.7 to 60 | 16.7 | 0 to 0.6% | 47.8 to 49.8% |
-| Pause over a live board | 60 | 16.7 to 16.8 | 0% | 6.8 to 6.9% |
+| Menu | 60 | 16.7 to 16.8 | 0% | 4.2 to 5.1% |
+| Setup | 60 | 16.7 to 16.8 | 0% | 0.5 to 0.6% |
+| Choosing a launcher (bounce) | 60 | 16.7 to 16.8 | 0% | 48.6 to 51.9% |
+| Aim, first 1.5 s | 60 | 16.7 to 16.8 | 0% | 48.8 to 54.7% |
+| Aim, long wiggly comet path | 60 | 16.7 | 0% | 48.1 to 61.2% |
+| Aim, 12 moving gobblers and power-ups | 60 | 16.7 | 0% | 56.4 to 68.3% |
+| Pause over a live board | 60 | 16.7 to 16.8 | 0% | 8.5 to 12.7% |
 
-Every scenario holds 60 fps at 6x. In play at least 50% of the main thread stays idle. With no frame recorder running, the menu, setup and pause use at most 0.4% of the main thread (`quietBusyPct`).
+Every scenario holds 60 fps at 6x with no frame over 20 ms. In play at least 31% of the main thread stays idle. With no frame recorder running, the menu, setup and pause use at most 1.1% of the main thread (`quietBusyPct`).
 
-## Line renderer at `368213d`, 4x CPU throttling, one run
+## Commit `e5f9fcf`, 4x CPU throttling, one run
 
-Run on 2026-11-29. Source `4x-summary.json`.
+Run on 2026-12-01 under the same conditions. Source `4x-summary.json`.
 
 | Scenario | fps | p95 ms | Main thread busy |
 |---|---|---|---|
-| Menu | 60 | 16.8 | 4.4% |
-| Setup | 60 | 16.7 | 0.7% |
-| Choosing a launcher | 60 | 16.7 | 32.2% |
-| Aim, first 1.5 s | 60 | 16.8 | 32.2% |
-| Aim, long wiggly line | 60 | 16.7 | 32.0% |
-| Aim, 12 moving gobblers and power-ups | 60 | 16.7 | 40.9% |
-| Pause over a live board | 60 | 16.7 | 10.6% |
+| Menu | 60 | 16.8 | 3.4% |
+| Setup | 60 | 16.7 | 0.6% |
+| Choosing a launcher | 60 | 16.8 | 36.8% |
+| Aim, first 1.5 s | 60 | 16.7 | 34.6% |
+| Aim, long wiggly comet path | 60 | 16.7 | 34.6% |
+| Aim, 12 moving gobblers and power-ups | 60 | 16.7 | 44.1% |
+| Pause over a live board | 60 | 16.8 | 9.7% |
 
 ## Raster DPR 3 against 2, 6x throttling
 

@@ -53,7 +53,7 @@ THROTTLE=4 env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf 4x
 EXTRA='&dpr=3' env -u TMPDIR node tests/perf.mjs http://localhost:8091/ docs/perf dpr3-6x-run1
 ```
 
-Each run writes `<label>-raw.json` (every frame interval plus metrics) and `<label>-summary.json` (the table). Start each run only when the 1-minute load average (`/proc/loadavg`) is under 2. Other work on the machine lowers fps and raises busy share.
+Each run writes `<label>-raw.json` (every frame interval plus metrics) and `<label>-summary.json` (the table). Start each run only when the 1-minute load average (`/proc/loadavg`) is under 2, or, when non-CPU work holds the load average up, when `vmstat` reports at least 95% CPU idle. Other work on the machine lowers fps and raises busy share.
 
 ## Budget check
 

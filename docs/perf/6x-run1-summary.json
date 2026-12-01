@@ -2,7 +2,7 @@
   "notes": "quietBusyPct is main-thread task time over 1.5 s with no frame recorder running. Aim scenarios hold alternate arrow keys every 350 ms.",
   "extraQuery": "",
   "label": "6x-run1",
-  "date": "2026-11-29T13:32:27.088Z",
+  "date": "2026-12-01T03:17:35.715Z",
   "viewport": {
     "width": 390,
     "height": 844
@@ -20,19 +20,19 @@
       "p95ms": 16.8,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 4,
-      "quietBusyPct": 0.4
+      "busyPct": 4.3,
+      "quietBusyPct": 0.3
     },
     {
       "scenario": "setup",
       "endState": "setup",
-      "frames": 238,
+      "frames": 239,
       "fps": 60,
       "p50ms": 16.7,
       "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 0.5,
+      "busyPct": 0.6,
       "quietBusyPct": 0.1
     },
     {
@@ -41,26 +41,38 @@
       "frames": 238,
       "fps": 60,
       "p50ms": 16.7,
-      "p95ms": 16.7,
+      "p95ms": 16.8,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 42.4,
-      "quietBusyPct": 43.3
+      "busyPct": 51.9,
+      "quietBusyPct": 52.2
     },
     {
       "scenario": "aim-early",
       "endState": "aim",
-      "frames": 87,
+      "frames": 88,
+      "fps": 60,
+      "p50ms": 16.7,
+      "p95ms": 16.8,
+      "maxms": 16.8,
+      "jankPct": 0,
+      "busyPct": 54.7,
+      "quietBusyPct": null
+    },
+    {
+      "scenario": "aim-long-line",
+      "endState": "resolve",
+      "frames": 178,
       "fps": 60,
       "p50ms": 16.7,
       "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 42.3,
+      "busyPct": 48.1,
       "quietBusyPct": null
     },
     {
-      "scenario": "aim-long-line",
+      "scenario": "aim-moving-gobblers-powerups",
       "endState": "aim",
       "frames": 177,
       "fps": 60,
@@ -68,32 +80,20 @@
       "p95ms": 16.7,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 44,
-      "quietBusyPct": null
-    },
-    {
-      "scenario": "aim-moving-gobblers-powerups",
-      "endState": "ai",
-      "frames": 177,
-      "fps": 59.7,
-      "p50ms": 16.7,
-      "p95ms": 16.7,
-      "maxms": 33.4,
-      "jankPct": 0.6,
-      "busyPct": 49.2,
+      "busyPct": 67.7,
       "quietBusyPct": null
     },
     {
       "scenario": "pause-over-board",
       "endState": "paused",
-      "frames": 238,
+      "frames": 239,
       "fps": 60,
       "p50ms": 16.7,
-      "p95ms": 16.7,
+      "p95ms": 16.8,
       "maxms": 16.8,
       "jankPct": 0,
-      "busyPct": 6.8,
-      "quietBusyPct": 0.4
+      "busyPct": 12.7,
+      "quietBusyPct": 0.7
     }
   ]
 }
